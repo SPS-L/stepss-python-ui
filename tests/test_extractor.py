@@ -86,14 +86,14 @@ def test_network_elements(trj):
 
 
 def test_every_fixed_machine_observable_is_exposed(trj):
-    """All fifteen fixed quantities, including the internal voltages EQ, ED."""
+    """All fifteen fixed quantities, including the transient emfs EQ and ED."""
     sync = extractor(trj).getSync('G2')
     assert list(sync.obsdict) == SYNC_FIXED
     # G1 occupies 15 + 2 + 1 = 18 columns after the 11 network ones.
     assert [column(getattr(sync, n)) for n in SYNC_FIXED] == \
         list(range(30, 45))
-    assert sync.EQ.msg == 'G2: q-axis internal voltage (pu)'
-    assert sync.ED.msg == 'G2: d-axis internal voltage (pu)'
+    assert sync.EQ.msg == "G2: q-axis transient emf E'q (pu)"
+    assert sync.ED.msg == "G2: d-axis transient emf E'd (pu)"
 
 
 def test_controllers_follow_their_machine(trj):

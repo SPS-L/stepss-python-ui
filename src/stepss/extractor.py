@@ -465,8 +465,8 @@ class extractor(object):
            - ``T`` — mechanical torque (pu)
            - ``ET`` — electromagnetic torque (pu mach. base)
            - ``SC`` — speed *deviation* of the COI reference (pu; 0 = nominal)
-           - ``EQ`` — q-axis internal voltage (pu)
-           - ``ED`` — d-axis internal voltage (pu)
+           - ``EQ`` — q-axis transient emf E'q (pu)
+           - ``ED`` — d-axis transient emf E'd (pu)
 
         .. note::
 
@@ -494,8 +494,8 @@ class extractor(object):
         ``FV`` (field voltage, pu), ``T`` (mechanical torque, pu),
         ``ET`` (electromagnetic torque, pu),
         ``SC`` (COI speed deviation, pu; 0 = nominal),
-        ``EQ`` (q-axis internal voltage, pu),
-        ``ED`` (d-axis internal voltage, pu).
+        ``EQ`` (q-axis transient emf E'q, pu),
+        ``ED`` (d-axis transient emf E'd, pu).
         """
         def _getElem(self, j, msg):
             tmp = self._shift + j
@@ -520,8 +520,8 @@ class extractor(object):
                     'mechanical torque (pu)                    ',
                     'electromagnetic torque (pu mach. base)    ',
                     'speed deviation of COI reference (pu)     ',
-                    'q-axis internal voltage (pu)',
-                    'd-axis internal voltage (pu)']
+                    "q-axis transient emf E'q (pu)",
+                    "d-axis transient emf E'd (pu)"]
             self.obsdict = dict(zip(self._obsnames, self._obsdesc))
             for name,msg in zip(self._obsnames, self._obsdesc):
                 j=j+1
