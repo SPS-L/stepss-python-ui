@@ -465,6 +465,8 @@ class extractor(object):
            - ``T`` — mechanical torque (pu)
            - ``ET`` — electromagnetic torque (pu mach. base)
            - ``SC`` — speed *deviation* of the COI reference (pu; 0 = nominal)
+           - ``EQ`` — q-axis internal voltage (pu)
+           - ``ED`` — d-axis internal voltage (pu)
 
         .. note::
 
@@ -491,7 +493,9 @@ class extractor(object):
         ``QW`` (q2 winding flux, pu), ``FC`` (field current, pu),
         ``FV`` (field voltage, pu), ``T`` (mechanical torque, pu),
         ``ET`` (electromagnetic torque, pu),
-        ``SC`` (COI speed deviation, pu; 0 = nominal).
+        ``SC`` (COI speed deviation, pu; 0 = nominal),
+        ``EQ`` (q-axis internal voltage, pu),
+        ``ED`` (d-axis internal voltage, pu).
         """
         def _getElem(self, j, msg):
             tmp = self._shift + j
@@ -502,7 +506,7 @@ class extractor(object):
             self._results = results
             self._shift = shift
             j=0
-            self._obsnames = ['P','Q','A','S','FW','DD','QD','QW','FC','FV','T','ET','SC']
+            self._obsnames = ['P','Q','A','S','FW','DD','QD','QW','FC','FV','T','ET','SC','EQ','ED']
             self._obsdesc = ['active power produced (MW)',
                     'reactive power produced (Mvar)',
                     'rotor angle wrt COI (deg)',
@@ -515,7 +519,9 @@ class extractor(object):
                     'field voltage (pu)                        ',
                     'mechanical torque (pu)                    ',
                     'electromagnetic torque (pu mach. base)    ',
-                    'speed deviation of COI reference (pu)     ']
+                    'speed deviation of COI reference (pu)     ',
+                    'q-axis internal voltage (pu)',
+                    'd-axis internal voltage (pu)']
             self.obsdict = dict(zip(self._obsnames, self._obsdesc))
             for name,msg in zip(self._obsnames, self._obsdesc):
                 j=j+1
