@@ -1,5 +1,6 @@
 """The two engine entries: run_ssa and get_state_matrix, through stepss.sim."""
 
+import gc
 import shutil
 from pathlib import Path
 
@@ -39,6 +40,14 @@ def kundur(tmp_path, monkeypatch):
     case.addDst("nothing.dst")
     case.addObs("obs.dat")
     case.addTrj("out.trj")
+    # The engine keeps its state in the shared library, which is unloaded only
+    # once no simulator in the process is alive. Collect any simulator an
+    # earlier test left in a reference cycle, so this one starts from a fresh
+    # load rather than from wherever the last run stopped.
+    gc.collect()
+    assert stepss.sim.ramsesCount == 0, (
+        "%d simulator(s) still alive; the engine state would carry over"
+        % stepss.sim.ramsesCount)
     ram = stepss.sim()
     ram.execSim(case, 0.0)
     yield ram, tmp_path

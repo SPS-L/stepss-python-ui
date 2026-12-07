@@ -64,11 +64,16 @@ def nordic_run(tmp_path_factory):
         try:
             ram.execSim(case)
         except RAMSESError as exc:
-            trip = exc
+            # Keep the message, drop the traceback. The traceback holds this
+            # frame and with it `ram`, a cycle that only the cyclic collector
+            # breaks; until it runs the library stays loaded and every later
+            # simulator in this process inherits the Nordic engine state.
+            trip = exc.with_traceback(None)
         sim_time = ram.getSimTime()
         # Deliberately NOT calling ram.endSim(): after the trip it raises a
         # second, unrelated RAMSESError ("Load records") that masks the real
         # result. obs.trj is already complete at this point.
+        del ram
     finally:
         os.chdir(cwd)
 
