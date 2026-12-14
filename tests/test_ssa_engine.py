@@ -27,8 +27,8 @@ CASE_FILES = ("lf.dat", "dyn_noPSS.dat", "solveroptions.dat", "nothing.dst",
 def kundur(tmp_path, monkeypatch):
     """The Kundur no-PSS case, copied into a fresh directory and paused at t = 0.
 
-    solveroptions.dat already carries $SCHEME DE and $OMEGA_REF SYN, which the
-    analysis requires and which ssa.run() supplies for a case that does not.
+    solveroptions.dat already carries $SCHEME DE, which the analysis requires
+    and which ssa.run() supplies for a case that does not.
     """
     for name in CASE_FILES:
         shutil.copy(CASE_DIR / name, tmp_path / name)
@@ -121,3 +121,108 @@ def test_the_analysis_counter_advances_on_every_run(kundur):
     assert ram._ssaGeneration == 1
     ram.runSsa("second", t=0.5)
     assert ram._ssaGeneration == 2
+
+
+# ---------------------------------------------------------------------------
+# Reference frames. From RAMSES 3.88 the linearised model carries the
+# centre-of-inertia speed of every island as an algebraic variable with its
+# own equation, under $OMEGA_REF SYN and $OMEGA_REF COI alike. Before that the
+# analysis was refused under COI and the Jacobian export wrote nothing there.
+# ---------------------------------------------------------------------------
+
+def _bundled_ramses():
+    from stepss import _bundled
+    return tuple(int(part) for part in
+                 _bundled.RAMSES_VERSION.lstrip("v").split(".")[:2])
+
+
+either_frame = pytest.mark.skipif(
+    _bundled_ramses() < (3, 88),
+    reason="the bundled RAMSES analyses $OMEGA_REF SYN only before 3.88")
+
+
+def _paused_kundur(tmp_path, frame):
+    """The Kundur no-PSS case under the given frame, paused at t = 0."""
+    for name in CASE_FILES:
+        shutil.copy(CASE_DIR / name, tmp_path / name)
+    text = (tmp_path / "solveroptions.dat").read_text()
+    assert "$OMEGA_REF SYN" in text, "the example no longer sets $OMEGA_REF SYN"
+    (tmp_path / "solveroptions.dat").write_text(
+        text.replace("$OMEGA_REF SYN", "$OMEGA_REF " + frame))
+    case = stepss.cfg()
+    case.addData("lf.dat")
+    case.addData("dyn_noPSS.dat")
+    case.addData("solveroptions.dat")
+    case.addDst("nothing.dst")
+    case.addObs("obs.dat")
+    case.addTrj("out.trj")
+    gc.collect()
+    assert stepss.sim.ramsesCount == 0
+    ram = stepss.sim()
+    ram.execSim(case, 0.0)
+    return ram
+
+
+def _spectrum(tmp_path, monkeypatch, frame):
+    work = tmp_path / frame
+    work.mkdir()
+    monkeypatch.chdir(work)
+    ram = _paused_kundur(work, frame)
+    try:
+        ram.runSsa("ssa")
+        res = ssa.load(work, "ssa")
+        return res.modes["re"] + 1j * res.modes["im"]
+    finally:
+        ram.endSim()
+        del ram
+        gc.collect()
+
+
+def _worst(left, right):
+    """Largest distance between matched eigenvalues, relative to max(1, |lambda|)."""
+    assert len(left) == len(right)
+    rest, worst = list(right), 0.0
+    for lam in sorted(left, key=lambda z: -abs(z)):
+        k = int(np.argmin([abs(lam - other) for other in rest]))
+        worst = max(worst, abs(lam - rest[k]) / max(1.0, abs(lam)))
+        rest.pop(k)
+    return worst
+
+
+@either_frame
+def test_runSsa_gives_one_spectrum_in_both_reference_frames(tmp_path, monkeypatch):
+    syn = _spectrum(tmp_path, monkeypatch, "SYN")
+    coi = _spectrum(tmp_path, monkeypatch, "COI")
+    # The engine differentiates by forward differences with the $FIN_DIFFER
+    # step, 1e-5 here, and the two frames differ by that error and no more:
+    # 8e-5 on this case. 1e-3 is far below any difference in the model, which
+    # was 0.2 when the damping torque depended on the frame.
+    assert _worst(syn, coi) < 1e-3
+
+
+@either_frame
+@pytest.mark.parametrize("frame", ["SYN", "COI"])
+def test_getJac_carries_the_omegaCOI_equation(tmp_path, monkeypatch, frame):
+    monkeypatch.chdir(tmp_path)
+    ram = _paused_kundur(tmp_path, frame)
+    try:
+        A, E = ram.getJac()
+        ram.runSsa("ssa")
+        res = ssa.load(tmp_path, "ssa")
+    finally:
+        ram.endSim()
+        del ram
+        gc.collect()
+    eqs = [line.split() for line in
+           (tmp_path / "py_eqs.dat").read_text().splitlines() if line.strip()]
+    coi = [row for row in eqs if row[2] == "COI"]
+    assert len(coi) == 1, "Kundur is one island, so one omegaCOI equation"
+    assert eqs[-1][2] == "COI" and eqs[-1][1] == "a", (
+        "the omegaCOI equation is the last one, and algebraic")
+    n = len(eqs)
+    assert A.shape == (n, n) and E.shape == (n, n)
+    assert E[n - 1, :].nnz == 0, "an algebraic row differentiates nothing"
+    assert A[n - 1, :].nnz > 0 and A[:, n - 1].nnz > 0
+    # The matrix returned is the one the analysis reduces: every equation is
+    # either a state or an algebraic constraint of that run.
+    assert n == res.nstates + res.nalg

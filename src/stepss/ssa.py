@@ -996,24 +996,26 @@ def check_time(t):
 def settings_text():
     """The solver settings a small-signal run is given, read after the case's own.
 
-    Two records and nothing else. Every record here overrides whatever the case
+    One record and nothing else. Every record here overrides whatever the case
     set, so anything beyond what the analysis requires would silently change
-    the run for no reason. ``$EIG_MAX_STATES`` in particular is deliberately
-    absent: it is a memory guard rather than a correctness one, and the
-    eigensolve holds nine times the square of the state count in doubles at its
-    peak, so raising it on the caller's behalf would trade a clear refusal for
-    an out-of-memory kill.
+    the run for no reason. The reference frame is left as the case set it: the
+    engine analyses a case under ``$OMEGA_REF SYN`` and ``$OMEGA_REF COI``
+    alike and the two give one spectrum. Up to RAMSES 3.87 it refused ``COI``,
+    and this file carried ``$OMEGA_REF SYN`` for that reason.
+    ``$EIG_MAX_STATES`` is deliberately absent too: it is a memory guard rather
+    than a correctness one, and the eigensolve holds nine times the square of
+    the state count in doubles at its peak, so raising it on the caller's
+    behalf would trade a clear refusal for an out-of-memory kill.
 
     :returns: the file text, newline terminated
     :rtype: str
     """
     return ('# Written by stepss for the small-signal run, and read after the\n'
             "# case's own data files. The engine keeps the last record of each\n"
-            '# kind it reads, so these two are the ones the analysis runs under\n'
+            '# kind it reads, so this one is what the analysis runs under\n'
             '# whatever the case set. Nothing else here is changed.\n'
             '\n'
-            '$SCHEME DE                         ;\n'
-            '$OMEGA_REF SYN                     ;\n')
+            '$SCHEME DE                         ;\n')
 
 
 def settings_name(basename):
@@ -1181,9 +1183,10 @@ def run(case, basename='ssa', t=None, workdir=None, jacobian=False,
 
     The case is copied, never modified: it stays usable for an ordinary
     time-domain run afterwards. The copy is given one extra data file carrying
-    ``$SCHEME DE`` and ``$OMEGA_REF SYN``, read last so that it wins whatever
-    the case set, because the engine refuses the analysis under either of the
-    values a case that says nothing about them lands on.
+    ``$SCHEME DE``, read last so that it wins whatever the case set, because
+    the engine refuses the analysis under the integrated scheme. The reference
+    frame is not touched: the analysis runs under ``$OMEGA_REF SYN`` and
+    ``$OMEGA_REF COI`` alike, and the two give one spectrum.
 
     Anything already on disk under *basename* is deleted before the run starts,
     since the only evidence an analysis produced results is that its modes file
@@ -1332,10 +1335,10 @@ def run(case, basename='ssa', t=None, workdir=None, jacobian=False,
         modes_path = os.path.join(target, basename + RESULT_SUFFIXES[0])
         if not os.path.isfile(modes_path):
             raise RAMSESError(
-                'RAMSES: no results were produced. The run was given $SCHEME DE '
-                'and $OMEGA_REF SYN, so the reason is elsewhere: usually a '
-                'system with more states than $EIG_MAX_STATES allows, or one '
-                'with no differential states at all. The engine says which: %s'
+                'RAMSES: no results were produced. The run was given $SCHEME DE, '
+                'so the reason is elsewhere: usually a system with more states '
+                'than $EIG_MAX_STATES allows, or one with no differential '
+                'states at all. The engine says which: %s'
                 % ram.getLastErr())
 
         modes, header = _read_modes(_read_text(modes_path))

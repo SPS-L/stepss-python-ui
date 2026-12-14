@@ -33,13 +33,17 @@ def test_check_time_refuses_text():
         ssa.check_time("soon")
 
 
-def test_settings_text_carries_exactly_the_two_records():
+def test_settings_text_carries_the_one_required_record():
     text = ssa.settings_text()
     assert "$SCHEME DE" in text
-    assert "$OMEGA_REF SYN" in text
     records = [line for line in text.splitlines()
                if line.strip() and not line.startswith("#")]
-    assert len(records) == 2, "anything else would change the user's run for no reason"
+    assert len(records) == 1, "anything else would change the user's run for no reason"
+
+
+def test_settings_text_leaves_the_reference_frame_to_the_case():
+    """Both frames are analysed since RAMSES 3.88, so the frame is the case's."""
+    assert "$OMEGA_REF" not in ssa.settings_text()
 
 
 def test_settings_name_uses_the_graphical_interfaces_suffix():

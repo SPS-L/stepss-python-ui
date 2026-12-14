@@ -238,6 +238,14 @@ class sim(object):
         incidence matrix *E* and ``py_val.dat`` for the Jacobian values *A*).
         Both files are then parsed and returned as SciPy CSC sparse matrices.
 
+        Under ``$SCHEME DE`` this is the linearised model the small-signal
+        analysis reduces, in both reference frames. Its last rows and columns
+        are the centre-of-inertia speed equations, one per island (labelled
+        ``COI`` in ``py_eqs.dat`` and ``py_var.dat``), so *N* is the number of
+        device and network equations plus the number of islands. They are
+        algebraic: their rows of *E* are empty. Up to RAMSES 3.87 they were
+        written under ``$OMEGA_REF COI`` only.
+
         The simulation must have been initialised (i.e. :meth:`execSim` called
         with ``pause=0.0``) before this method is called.
 
@@ -321,12 +329,14 @@ class sim(object):
         with the current operating point, because the difference is invisible
         in the results.
 
-        The analysis needs ``$SCHEME DE`` and ``$OMEGA_REF SYN``. Under
-        ``$SCHEME IN`` the global Jacobian is algebraized and carries the step
-        size; under the centre-of-inertia reference frame the COI equations are
-        computed by finite differences at export time and never enter the
-        assembled Jacobian. The engine refuses both rather than producing a
-        plausible, wrong spectrum. :func:`stepss.ssa.run` supplies both itself.
+        The analysis needs ``$SCHEME DE``. Under ``$SCHEME IN`` the global
+        Jacobian is algebraized and carries the step size, and the engine
+        refuses rather than producing a plausible, wrong spectrum.
+        :func:`stepss.ssa.run` supplies that record itself. Both reference
+        frames are accepted and give one spectrum: the linearised model carries
+        the centre-of-inertia speed of each island as an algebraic variable
+        with its own equation, under ``$OMEGA_REF SYN`` and ``$OMEGA_REF COI``
+        alike. Up to RAMSES 3.87 the analysis was refused under ``COI``.
 
         :param str basename: names the three results files and is written into
                              the engine's own record, so it may contain only

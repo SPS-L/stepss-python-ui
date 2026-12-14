@@ -47,34 +47,34 @@ prior knowledge of the topology: the 1.085 Hz mode lists only G1 and G2, the
 | `lf.dat` | Power flow: buses, lines, transformers, operating point |
 | `dyn.dat` | Dynamic data with the PSS enabled (`KSTAB = 20.0`) |
 | `dyn_noPSS.dat` | Identical except `KSTAB = 0.0` on all four exciters |
-| `solveroptions.dat` | Solver settings, including the two the analysis requires |
+| `solveroptions.dat` | Solver settings, including `$SCHEME DE`, which the analysis requires |
 | `obs.dat` | Observables selection |
 | `nothing.dst` | An empty disturbance set, required by the case format |
 
 Running the notebook creates `run_pss/` and `run_nopss/`, one per variant, so
 that the two sets of results files do not overwrite each other.
 
-## Two settings the analysis requires
+## The setting the analysis requires
 
-`solveroptions.dat` already carries both, but they matter if you adapt this to
+`solveroptions.dat` already carries it, but it matters if you adapt this to
 your own system:
 
-- **`$OMEGA_REF SYN`.** Under the default centre-of-inertia reference frame the
-  engine refuses the analysis. The COI equations are computed by finite
-  differences at export time and never enter the assembled Jacobian, so reducing
-  under COI would silently hold COI speed constant and produce a plausible,
-  wrong spectrum. The engine refuses rather than doing that.
 - **`$SCHEME DE`.** Under the integrated scheme the pure differential-algebraic
-  values exist only briefly inside the Newton loop, so the analysis refuses
-  there too.
+  values exist only briefly inside the Newton loop, so the analysis refuses.
 
-Both refusals are loud: the process exits 78 and the reason is available from
+The refusal is loud: the process exits 78 and the reason is available from
 `getLastErr()`.
 
-`ssa.run()` supplies both itself, in a generated file read after the case's own
-data files, so a case of your own needs no edit. They are documented here
-because a run driven by hand, through the `EIG` record or `sim.runSsa()`, still
-needs them.
+`ssa.run()` supplies the record itself, in a generated file read after the
+case's own data files, so a case of your own needs no edit. It is documented
+here because a run driven by hand, through the `EIG` record or `sim.runSsa()`,
+still needs it.
+
+The reference frame is free. The linearised model carries the
+centre-of-inertia speed of each island as an algebraic variable with its own
+equation, under `$OMEGA_REF SYN` and `$OMEGA_REF COI` alike, so both frames
+are accepted and give the same spectrum. Up to RAMSES 3.87 the analysis was
+refused under the centre-of-inertia frame.
 
 ## Larger systems
 
