@@ -30,7 +30,7 @@ __author__ = "Petros Aristidou"
 __copyright__ = "Petros Aristidou"
 __license__ = "Apache-2.0"
 __maintainer__ = "Petros Aristidou"
-__email__ = "apetros@pm.me"
+__email__ = "stepss@sps-lab.org"
 __url__ = "https://stepss.sps-lab.org"
 __status__ = "5 - Production/Stable"
 

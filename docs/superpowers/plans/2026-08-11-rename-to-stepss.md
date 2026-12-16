@@ -662,7 +662,7 @@ setup(
     long_description=read('README.rst'),
     long_description_content_type='text/x-rst',
     author='Petros Aristidou',
-    author_email='apetros@pm.me',
+    author_email='stepss@sps-lab.org',
     url='https://stepss.sps-lab.org',
     license='Apache-2.0',
     packages=['pyramses'],
