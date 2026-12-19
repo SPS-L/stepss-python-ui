@@ -104,6 +104,13 @@ class sim(object):
         # log unit is opened in append mode on that file). See _checkReachedStop.
         self._stopTime = None
         self._traceFile = None
+        # Whether the last call into the engine left a run paused. Every entry
+        # that starts or resumes a run (ramses, continue_simul, get_Jac,
+        # run_ssa) returns 112 exactly when it pauses again; any other return
+        # means the run ended, failed or never started. endSim reads this,
+        # because the engine's own get_end_simul is 0 before any run as well
+        # as during one.
+        self._paused = False
         self._setcalls()
 
     def __del__(self):
@@ -267,6 +274,7 @@ class sim(object):
             retval = self._ramseslib.get_Jac()
         except KeyError:
             retval = 1
+        self._paused = (retval == 112)
 
         if (retval != 0) and (retval != 112):
             raise RAMSESError('RAMSES: Function get_Jac failed.')
@@ -385,6 +393,7 @@ class sim(object):
         except (AttributeError, KeyError):
             raise RAMSESError('RAMSES: the bundled library exports no run_ssa; '
                               'small-signal analysis needs RAMSES 3.79 or newer.')
+        self._paused = (retval == 112)
         # 112 is ramses() reporting that it paused again after completing the
         # request, exactly as get_Jac's return can also be 112.
         if (retval != 0) and (retval != 112):
@@ -585,6 +594,7 @@ class sim(object):
         self._traceFile = outfilename
         traceStart = self._traceSize()
         retval = self._ramseslib.ramses(cmdfilename.encode('utf-8'), outfilename.encode('utf-8'))
+        self._paused = (retval == 112)
         if (retval != 0) and (retval != 112):
             raise RAMSESError('RAMSES: Function execSim() failed with the flag %i. Last message was: %s' % (retval, self.getLastErr()))
         if retval == 0:
@@ -671,6 +681,7 @@ class sim(object):
             self.pauseSim(pause)
         traceStart = self._traceSize()
         retval = self._ramseslib.continue_simul()
+        self._paused = (retval == 112)
         if (retval != 0) and (retval != 112):
             raise RAMSESError('RAMSES: Function contSim() failed with the flag %i. Last message was: %s' % (retval, self.getLastErr()))
         if retval == 0 and checkStop:
@@ -802,16 +813,27 @@ class sim(object):
         return pha
 
     def endSim(self):
-        """Signal RAMSES to end the simulation and block until it terminates.
+        """End a paused simulation and block until it terminates.
 
-        Sets the internal RAMSES end-of-simulation flag and then calls
-        :meth:`contSim` with an infinite time horizon so that the solver
-        flushes its output and cleans up.
+        Sets the internal RAMSES end-of-simulation flag and then resumes the
+        run with an infinite time horizon, so that the solver flushes its
+        output and cleans up.
 
-        :returns: return value of the underlying :meth:`contSim` call (``0`` on success).
+        With no run paused this does nothing and returns ``0``: before any
+        run, after a run that reached its STOP time or ended in an error, after
+        a small-signal analysis the engine refused (a refusal ends the run),
+        and after an earlier :meth:`endSim`. The engine is not called in those
+        cases. :meth:`contSim`, :meth:`getJac` and :meth:`runSsa` still raise
+        when no run is paused, since resuming nothing is a caller error.
+
+        :returns: ``0`` on success.
         :rtype: int
+        :raises RAMSESError: if the engine returns a non-zero, non-112 flag
+                             while ending a paused run.
         """
 
+        if not self._paused:
+            return 0
         # Ending before STOP is the point here, so the STOP check is skipped.
         self._ramseslib.set_end_simul()
         return self._contSim(self.getInfTime(), checkStop=False)

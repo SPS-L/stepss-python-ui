@@ -141,9 +141,16 @@ against `tests/baselines/nordic_baseline.npz` via `tools/compare_trj.py`.
   engine logs as `All equipment is latent`. `tests/test_divergence.py` drives
   the engine's divergence branch with an unreachable `$NEWTON_TOLER` and
   accepts either route, and pins the STOP-time check against a fake engine.
-- **Do not call `endSim()` after the trip.** It raises a second, unrelated
-  `RAMSESError` ("Load records") that masks the real result. `obs.trj` is
-  already complete without it.
+- **`endSim()` after the trip returns 0 and does nothing.** The trip ends
+  the run, and `endSim()` calls the engine only while a run is paused: the
+  last engine call returned 112. That is tracked in `sim._paused`, not read
+  from `get_end_simul()`, which is 0 before any run as well as during one.
+  Without that guard `continue_simul` fails with -2 ("no simulation in
+  progress") on engines after v4.00 (SPS-L/stepss-ramses#45), and with -1
+  on "Load records" on v4.00 and earlier.
+  `obs.trj` is complete after the trip either way. `contSim()`, `getJac()` and
+  `runSsa()` still raise when nothing is paused; `tests/test_end_sim.py` pins
+  both halves.
 
 Helper scripts in `tools/` each have a `tools/test_*.sh` alongside them (the
 convention `stepss-uramses` uses). Run them after any change:
