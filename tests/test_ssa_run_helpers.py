@@ -42,7 +42,7 @@ def test_settings_text_carries_the_one_required_record():
 
 
 def test_settings_text_leaves_the_reference_frame_to_the_case():
-    """Both frames are analysed since RAMSES 3.88, so the frame is the case's."""
+    """The engine analyses both frames, so the frame is the case's."""
     assert "$OMEGA_REF" not in ssa.settings_text()
 
 

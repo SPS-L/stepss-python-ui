@@ -212,8 +212,8 @@ def faked(tmp_path, engine):
 class FakeSim(stepss.sim):
     """A sim that never loads the real library.
 
-    It used to be a real stepss.sim() with its library swapped out, which
-    held a reference to the RAMSES DLL for as long as the object lived. A
+    A real stepss.sim() with its library swapped out would hold a reference
+    to the RAMSES DLL for as long as the object lived. A
     test that raises keeps the object alive through the exception's
     traceback until the garbage collector gets to it, and on Windows the
     DLL is only unloaded, and its Fortran state reset, when the last

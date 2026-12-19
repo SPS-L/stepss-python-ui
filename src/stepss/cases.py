@@ -503,11 +503,8 @@ class cfg(object):
 
 
         """
-        # Unconditional. This used to be gated on a gnuplot PATH probe, from
-        # when RAMSES drew run-time observables itself by piping to gnuplot, and
-        # the else branch made this method a silent no-op for anyone without
-        # gnuplot installed. The engine writes the observable file and calls
-        # nothing, so there is no longer a condition to test.
+        # Unconditional. The engine writes the observable file and calls
+        # nothing, so nothing installed or missing is a condition to test.
         if runobs not in self._runobs:
             self._runobs.append(runobs)
 

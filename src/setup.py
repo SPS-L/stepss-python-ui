@@ -38,7 +38,7 @@ def read_metadata():
     return {name: grab(name) for name in
             ('version', 'author', 'email', 'status', 'url', 'package_name')}
 
-# Since RAMSES v3.50 the bundled binaries are gfortran builds: they link only
+# The bundled binaries are gfortran builds: they link only
 # system libraries (OpenBLAS/gfortran/OpenMP runtimes on Linux, none on
 # Windows), so no MKL dependency is needed.
 install_requires = ['matplotlib','scipy','numpy']

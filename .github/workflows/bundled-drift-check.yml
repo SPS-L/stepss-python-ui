@@ -142,12 +142,8 @@ jobs:
           echo "stepss: master=$REPO_VERSION pypi=$PYPI_VERSION"
 
           # The comparison lives in tools/compare_versions.py, with a test
-          # beside it. It used to be inlined here, demanding exactly three
-          # numeric components on the strength of a comment claiming
-          # bump_version.sh enforced that shape. It stopped doing so when the
-          # scheme became <ramses-version>[.<counter>], and because nothing
-          # tested this workflow the mismatch went unnoticed until the first
-          # bare release (3.58) turned the scheduled run red.
+          # beside it, so a change to the version scheme cannot silently
+          # leave this workflow behind.
           REL="$(python3 tools/compare_versions.py "$REPO_VERSION" "$PYPI_VERSION")"
 
           # Only "master ahead" is the missing-upload signal. PyPI ahead of

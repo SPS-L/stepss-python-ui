@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 # Local test for tools/compare_versions.py.
 #
-# The regression this exists to prevent: the comparison used to demand exactly
-# three numeric components, which rejected every bare release the version
-# scheme produces (3.58, 3.59, ...) and turned bundled-drift-check.yml red on
-# a schedule. See the header of compare_versions.py.
+# The comparison must accept every shape the version scheme produces,
+# including a bare release (3.58, 3.59, ...); demanding three numeric
+# components would turn bundled-drift-check.yml red on a schedule. See the
+# header of compare_versions.py.
 set -u
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 SCRIPT="$ROOT/tools/compare_versions.py"

@@ -104,7 +104,7 @@ D5="$TMPD/dot"; make_tree "$D5" "0.1.0" "v3.5" "v1.4.1"
 OUT="$(run "$D5" "v375.1" manual)"
 [ "$OUT" = "3.5" ] && ok "the base dot is matched literally" || fail "printed '$OUT', want '3.5'"
 
-# --- a two-component current version is now normal, not an error ---------
+# --- a two-component current version is normal, not an error -------------
 # Going 3.57 -> 3.57.1 means __version__ legitimately has two components.
 D6="$TMPD/twocomp"; make_tree "$D6" "3.57" "v3.57" "v1.4.1"
 OUT="$(run "$D6" "v3.57" manual)"

@@ -19,8 +19,8 @@ Public API exported by this package:
 
 Module-level flags set at import time:
 
-- ``__runTimeObs__`` - always ``True``. Run-time observables no longer depend on
-  anything being installed, so this flag has nothing left to report. It is kept
+- ``__runTimeObs__`` - always ``True``. Run-time observables do not depend on
+  anything being installed, so this flag has nothing to report. It exists
   because it is public, and it is deprecated: do not branch on it.
 """
 
@@ -49,14 +49,9 @@ from ._bundled import HELIOS_VERSION as __helios_version__
 __all__ = ["cfg", "sim", "extractor", "cur", "curplot", "monitor", "helios",
            "ssa", "HeliosSession", "HeliosError"]
 
-# No gnuplot probe. This package has always plotted with matplotlib, through
-# curplot; the probe existed because RAMSES used to draw run-time observables
-# itself by piping to gnuplot, so a machine without gnuplot could not produce
-# them. RAMSES no longer does that: it writes the observable file and calls
-# nothing, so gnuplot's presence has no bearing on anything here.
-#
-# Leaving the probe in place was not merely untidy. addRunObs() gated on this
-# flag and became a silent no-op when the probe failed, so every user without
-# gnuplot installed lost run-time observables for a reason that no longer
-# existed. Kept as a name, always True, because it is documented public API.
+# No gnuplot probe. This package plots with matplotlib, through curplot, and
+# RAMSES writes the run-time observable file and calls nothing, so gnuplot's
+# presence has no bearing on anything here. Gating addRunObs() on a probe
+# would make it a silent no-op for every user without gnuplot. The name stays,
+# always True, because it is documented public API.
 __runTimeObs__ = _globals.__runTimeObs__

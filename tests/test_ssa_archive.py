@@ -192,8 +192,7 @@ def test_tar_round_trip_without_the_extraction_filter(res, tmp_path, monkeypatch
     Those interpreters have no `filter` parameter on `TarFile.extractall`, and
     passing one is a TypeError rather than anything gentler. This package
     supports 3.10 and the runners' 3.10 is 3.10.11, so the branch is reached in
-    practice. Version 3.81.1 shipped without it and raised that TypeError on
-    every tar archive it was asked to open there.
+    practice.
 
     `hasattr(tarfile, 'data_filter')` is the check, so removing the attribute
     is what puts this test on the older path.
@@ -216,8 +215,8 @@ def test_the_escape_guard_still_holds_without_the_extraction_filter(
     """The unfiltered path leans entirely on _safe_child, so pin that it holds.
 
     With the filter available, tarfile refuses an escaping entry itself. On an
-    older interpreter nothing does but _safe_child, which is why it was kept
-    when the filter was added rather than replaced by it.
+    older interpreter nothing does but _safe_child, which is why it stays
+    alongside the filter.
     """
     monkeypatch.delattr(tarfile, "data_filter", raising=False)
     payload = tmp_path / "payload"
@@ -233,7 +232,7 @@ def test_the_escape_guard_still_holds_without_the_extraction_filter(
 
 
 def test_save_is_kept_as_an_alias_for_save_archive(res, tmp_path):
-    """v3.81.1 and v3.81.2 shipped the writer as `save`, so the name stays.
+    """`save` is public API, so the name stays.
 
     Not merely the same behaviour: the same object, so anything holding a
     reference to one is holding the other and the two can never drift.

@@ -75,11 +75,10 @@ JACOBIAN_SUFFIXES = ('_eqs.dat', '_var.dat', '_val.dat', '_struc.dat')
 #: one step before it can apply an event.
 MIN_TIME = 0.001
 
-#: The real part limit the retired ``real_limit`` parameter defaulted to, so
-#: that this default selects exactly what that default used to select.
+#: Default real part limit for ``dominant()``, in 1/s.
 DEFAULT_REAL_LIMIT = -1.0
 
-#: The participation floor the retired ``pf_threshold`` parameter defaulted to.
+#: Default participation floor.
 #: The engine's own floor, ``pf_floor`` from ``$PF_THRES``, is lower, so this
 #: trims a file that already holds more.
 DEFAULT_PF_FLOOR = 0.05
@@ -368,9 +367,7 @@ class ModeView(object):
     def dominant(self, real_limit=DEFAULT_REAL_LIMIT):
         """The modes whose real part is above ``real_limit``.
 
-        Strictly greater than, which is what the engine's retired
-        ``real_limit`` was, so a given limit selects exactly the modes it would
-        have selected before. Input order is preserved, so composing this after
+        Strictly greater than. Input order is preserved, so composing this after
         :meth:`electromechanical` keeps that method's sort.
 
         :param float real_limit: the limit, in 1/s
@@ -1558,7 +1555,7 @@ def save_archive(results, path, saved_by=None):
     return absent
 
 
-#: The writer's old name, kept because v3.81.1 and v3.81.2 shipped under it.
+#: Alias of :func:`save_archive`, kept because ``save`` is public API.
 #:
 #: The pair reads better as ``load_archive``/``save_archive``: someone who has
 #: just written one and wants the other looks for the matching name rather than
@@ -1619,7 +1616,7 @@ def load_archive(path, into=None):
             # Extracting unfiltered on an older interpreter is safe rather
             # than merely tolerable: _safe_child above has already refused
             # every entry that would land outside the destination, which is
-            # exactly why the check was kept when the filter was added.
+            # why that check stays alongside the filter.
             if hasattr(tarfile, 'data_filter'):
                 archive.extractall(into, filter='data')
             else:
