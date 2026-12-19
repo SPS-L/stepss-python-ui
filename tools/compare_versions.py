@@ -10,15 +10,9 @@ where only "master ahead" means a release was built but never uploaded.
 
 Why this is a script rather than a heredoc in the workflow
 ----------------------------------------------------------
-It used to be inlined, and it demanded exactly three numeric components with
-the comment "bump_version.sh enforces exactly that shape". That stopped being
-true when the version scheme changed to ``<ramses-version>[.<counter>]``: the
-commit that made the change updated bump_version.sh, its tests, the sync
-workflow and CLAUDE.md, but not the drift check. Nothing tested the drift
-check, so the mismatch stayed invisible until the first bare release (3.58)
-turned the scheduled run red.
-
-Living in tools/ with tools/test_compare_versions.sh beside it, the same way
+An inlined comparison in the workflow has no test, so a change to the version
+scheme in bump_version.sh can leave it behind unnoticed until the scheduled
+run goes red. Living in tools/ with tools/test_compare_versions.sh beside it, the same way
 every other helper here does, is what makes that class of drift catchable.
 
 The scheme

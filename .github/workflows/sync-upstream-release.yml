@@ -111,8 +111,8 @@ jobs:
           # let a value like $'v3.55\ntag=EVIL' through.
           #
           # No hyphen in the character class, which is what rejects a
-          # prerelease: v3.41-rc1 exists upstream, and the only thing that
-          # previously stopped it reaching PyPI was the sender's
+          # prerelease: v3.41-rc1 exists upstream, and without this the only
+          # thing stopping it reaching PyPI would be the sender's
           # `prerelease == false` guard -- one unticked box away from
           # publishing rc binaries. This mirrors the hyphen rule Helios already
           # applies on its side. No non-prerelease release tag in either
@@ -420,13 +420,10 @@ jobs:
       matrix:
         # macos-15 is arm64, which the arm64-only RAMSES macOS build needs.
         os: [ubuntu-24.04, windows-latest, macos-15]
-        # Both interpreters tests.yml covers, and for the reason v3.81.1
-        # exists. This gate ran three platforms on 3.12 alone while tests.yml
-        # ran 3.10 and 3.12, so it was strictly weaker than the check guarding
-        # an ordinary push: a wheel calling extractall(filter=...), which
-        # arrived in 3.10.12 and is a TypeError on the runners' 3.10.11, passed
-        # here and reached PyPI, and tests.yml went red on the same commit
-        # minutes later. A version number cannot be reclaimed, so the gate that
+        # Both interpreters tests.yml covers. A gate weaker than the check
+        # guarding an ordinary push can publish a wheel that fails there: a
+        # call to extractall(filter=...), which arrived in 3.10.12, is a
+        # TypeError on the runners' 3.10.11. A version number cannot be reclaimed, so the gate that
         # spends one must not be the looser of the two. Keep this list and
         # tests.yml's in step; whichever is narrower is the one that decides
         # what ships.
@@ -485,7 +482,7 @@ jobs:
 
   release:
     needs: [fetch, build-wheel, nordic]
-    # A rehearsal must never reach this job. `rehearsal` is now the single
+    # A rehearsal must never reach this job. `rehearsal` is the single
     # gate, because a hand-triggered run is allowed to publish when someone
     # ticks `publish` -- that is the python-only release path. It is set to
     # false in exactly two places: a repository_dispatch, and a
@@ -661,7 +658,7 @@ jobs:
             # already spent.
             STATE="\`master\` moved and the release was cut, but **the PyPI upload did not report success**. It may still have completed: check https://pypi.org/project/stepss/#history before retrying anything. Only if the version is genuinely absent, upload the tested wheel attached to the release with the \`Publish Python Package\` workflow, giving it that release tag -- never by rebuilding."
           elif [ "$MASTER_MOVED" = "true" ]; then
-            # Re-running is no longer a recovery here: master now bundles this
+            # Re-running is not a recovery here: master already bundles this
             # upstream tag, so the duplicate guard in `fetch` would skip the
             # whole run. Say so, rather than leaving the generic re-run advice
             # below to send the reader somewhere that does nothing.
