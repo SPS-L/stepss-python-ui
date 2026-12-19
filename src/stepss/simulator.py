@@ -245,7 +245,7 @@ class sim(object):
         incidence matrix *E* and ``py_val.dat`` for the Jacobian values *A*).
         Both files are then parsed and returned as SciPy CSC sparse matrices.
 
-        Under ``$SCHEME DE`` this is the linearised model the small-signal
+        This is the linearised model the small-signal
         analysis reduces, in both reference frames. Its last rows and columns
         are the centre-of-inertia speed equations, one per island (labelled
         ``COI`` in ``py_eqs.dat`` and ``py_var.dat``), so *N* is the number of
@@ -337,10 +337,7 @@ class sim(object):
         with the current operating point, because the difference is invisible
         in the results.
 
-        The analysis needs ``$SCHEME DE``. Under ``$SCHEME IN`` the global
-        Jacobian is algebraized and carries the step size, and the engine
-        refuses rather than producing a plausible, wrong spectrum.
-        :func:`stepss.ssa.run` supplies that record itself. Both reference
+        Both reference
         frames are accepted and give one spectrum: the linearised model carries
         the centre-of-inertia speed of each island as an algebraic variable
         with its own equation, under ``$OMEGA_REF SYN`` and ``$OMEGA_REF COI``

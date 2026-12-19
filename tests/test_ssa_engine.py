@@ -27,8 +27,8 @@ CASE_FILES = ("lf.dat", "dyn_noPSS.dat", "solveroptions.dat", "nothing.dst",
 def kundur(tmp_path, monkeypatch):
     """The Kundur no-PSS case, copied into a fresh directory and paused at t = 0.
 
-    solveroptions.dat already carries $SCHEME DE, which the analysis requires
-    and which ssa.run() supplies for a case that does not.
+    solveroptions.dat already carries $SCHEME DE, the engine's only scheme,
+    which ssa.run() also supplies for a case that does not.
     """
     for name in CASE_FILES:
         shutil.copy(CASE_DIR / name, tmp_path / name)
