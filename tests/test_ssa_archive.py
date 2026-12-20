@@ -181,6 +181,29 @@ def test_manifest_ignores_a_key_it_does_not_know():
     assert ssa.Manifest.parse(text).saved_by == "STEPSS 3.74"
 
 
+def _hide_the_extraction_filter(monkeypatch):
+    """Show `ssa` a tarfile with the interface it has before PEP 706.
+
+    The `tarfile` that `ssa` sees has no `data_filter`, and `extractall`
+    refuses a `filter` argument with the TypeError an older interpreter
+    raises. The real module keeps its `data_filter`, because from 3.14
+    `TarFile` reads that global as its default filter.
+    """
+    real_extractall = tarfile.TarFile.extractall
+
+    def extractall(self, path=".", members=None, *, numeric_owner=False):
+        return real_extractall(self, path, members, numeric_owner=numeric_owner)
+
+    class TarfileWithoutFilter:
+        def __getattr__(self, name):
+            if name == "data_filter":
+                raise AttributeError(name)
+            return getattr(tarfile, name)
+
+    monkeypatch.setattr(tarfile.TarFile, "extractall", extractall)
+    monkeypatch.setattr(ssa, "tarfile", TarfileWithoutFilter())
+
+
 # Forcing the old path on a modern interpreter trips the very
 # DeprecationWarning the filter exists to avoid. A real 3.10 user takes
 # this branch on a tarfile that has no such warning to give, so the
@@ -194,10 +217,11 @@ def test_tar_round_trip_without_the_extraction_filter(res, tmp_path, monkeypatch
     supports 3.10 and the runners' 3.10 is 3.10.11, so the branch is reached in
     practice.
 
-    `hasattr(tarfile, 'data_filter')` is the check, so removing the attribute
-    is what puts this test on the older path.
+    `hasattr(tarfile, 'data_filter')` is the check, so hiding the attribute
+    from `ssa` is what puts this test on the older path, and an `extractall`
+    without the parameter is what makes the newer path fail here.
     """
-    monkeypatch.delattr(tarfile, "data_filter", raising=False)
+    _hide_the_extraction_filter(monkeypatch)
     target = tmp_path / "run.tar.gz"
     ssa.save_archive(res, target)
     loaded, manifest = ssa.load_archive(target)
@@ -218,7 +242,7 @@ def test_the_escape_guard_still_holds_without_the_extraction_filter(
     older interpreter nothing does but _safe_child, which is why it stays
     alongside the filter.
     """
-    monkeypatch.delattr(tarfile, "data_filter", raising=False)
+    _hide_the_extraction_filter(monkeypatch)
     payload = tmp_path / "payload"
     payload.write_text("x")
     target = tmp_path / "escape.tar.gz"
