@@ -227,6 +227,7 @@ class FakeSim(stepss.sim):
 
     def __init__(self, engine):  # deliberately not calling sim.__init__
         self._ramseslib = engine
+        self._engine = {'refs': 1, 'paused': False}
         self._stopTime = None
         self._traceFile = None
 

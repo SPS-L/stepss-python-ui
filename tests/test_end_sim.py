@@ -31,26 +31,37 @@ CASE_FILES = ("lf.dat", "dyn_noPSS.dat", "solveroptions.dat", "nothing.dst",
               "obs.dat")
 
 
-@pytest.fixture
-def kundur(tmp_path, monkeypatch):
-    """A fresh simulator and the Kundur no-PSS case in its own directory."""
-    for name in CASE_FILES:
-        shutil.copy(CASE_DIR / name, tmp_path / name)
-    monkeypatch.chdir(tmp_path)
+def kundur_case(tag="out"):
+    """The Kundur no-PSS case, writing <tag>.trj and <tag>.trace."""
     case = stepss.cfg()
     case.addData("lf.dat")
     case.addData("dyn_noPSS.dat")
     case.addData("solveroptions.dat")
     case.addDst("nothing.dst")
     case.addObs("obs.dat")
-    case.addTrj("out.trj")
-    case.addOut("out.trace")
+    case.addTrj(tag + ".trj")
+    case.addOut(tag + ".trace")
+    return case
+
+
+@pytest.fixture
+def work(tmp_path, monkeypatch):
+    """The Kundur no-PSS case files in their own directory, and no simulator alive."""
+    for name in CASE_FILES:
+        shutil.copy(CASE_DIR / name, tmp_path / name)
+    monkeypatch.chdir(tmp_path)
     # The engine state lives in the shared library, which is unloaded only
     # once no simulator in the process is alive.
     gc.collect()
     assert stepss.sim.ramsesCount == 0
+    return tmp_path
+
+
+@pytest.fixture
+def kundur(work):
+    """A fresh simulator and the Kundur no-PSS case in its own directory."""
     ram = stepss.sim(LIB_DIR)
-    yield ram, case, tmp_path
+    yield ram, kundur_case(), work
     del ram
     gc.collect()
 
@@ -94,3 +105,48 @@ def test_contSim_after_a_run_that_ended_still_raises(kundur):
     ram.execSim(case)
     with pytest.raises(RAMSESError):
         ram.contSim(ram.getInfTime())
+
+
+# Two simulators alive at once on one library drive one engine: loading a
+# path that is already loaded returns the same library, whose module
+# variables are the engine's state. Whether a run is paused is a fact about
+# that engine, so every simulator on it must see the same answer.
+
+@pytest.fixture
+def two(kundur):
+    """A second simulator on the same library, and a case for it."""
+    ram, case, _ = kundur
+    other = stepss.sim(LIB_DIR)
+    assert other._ramseslib._handle == ram._ramseslib._handle
+    yield ram, other, case, kundur_case("other")
+    del other
+    gc.collect()
+
+
+def test_endSim_ends_a_run_paused_through_another_simulator(two):
+    a, b, case, _ = two
+    a.execSim(case, 1.0)
+    assert b.endSim() == 0
+    assert a.getEndSim() == 1
+
+
+def test_endSim_after_another_simulator_ran_to_the_end_returns_0(two):
+    a, b, case, case2 = two
+    a.execSim(case, 1.0)
+    # Loading a case ends the run the engine had paused.
+    b.execSim(case2, b.getInfTime())
+    assert a.endSim() == 0
+
+
+def test_endSim_after_the_library_was_reloaded_returns_0(work):
+    """Unloading the library discards its paused run, and a reload of the
+    same path can be given the same handle."""
+    ram = stepss.sim(LIB_DIR)
+    ram.execSim(kundur_case(), 1.0)
+    del ram
+    gc.collect()
+    assert stepss.sim.ramsesCount == 0
+    fresh = stepss.sim(LIB_DIR)
+    assert fresh.endSim() == 0
+    del fresh
+    gc.collect()

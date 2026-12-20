@@ -42,6 +42,11 @@ class sim(object):
     warnings.showwarning = CustomWarning
 
     ramsesCount = 0  # number of active sim instances
+    # One record per loaded engine library, keyed on its handle: how many
+    # instances hold it, and whether it has a run paused. Loading a path that
+    # is already loaded returns the same library, and so the same engine, so
+    # the instances on it share the record. See the _paused property.
+    _engines = {}
     os.environ["KMP_DUPLICATE_LIB_OK"] = "TRUE"
 
     def __init__(self, custLibDir = None):
@@ -91,6 +96,9 @@ class sim(object):
             raise ImportError('RAMSES: Could not load shared library from %s.' % ramLibDir) from e
 
         sim.ramsesCount += 1
+        self._engine = sim._engines.setdefault(self._ramseslib._handle,
+                                               {'refs': 0, 'paused': False})
+        self._engine['refs'] += 1
         self._ramsesNum = sim.ramsesCount  # This is the current instance of Ramses
         # How many small-signal analyses this instance has completed. The
         # engine retains one state matrix at a time and get_state_matrix
@@ -104,13 +112,6 @@ class sim(object):
         # log unit is opened in append mode on that file). See _checkReachedStop.
         self._stopTime = None
         self._traceFile = None
-        # Whether the last call into the engine left a run paused. Every entry
-        # that starts or resumes a run (ramses, continue_simul, get_Jac,
-        # run_ssa) returns 112 exactly when it pauses again; any other return
-        # means the run ended, failed or never started. endSim reads this,
-        # because the engine's own get_end_simul is 0 before any run as well
-        # as during one.
-        self._paused = False
         self._setcalls()
 
     def __del__(self):
@@ -129,6 +130,27 @@ class sim(object):
         else:
             _ctypes.dlclose(self._ramseslib._handle)
         sim.ramsesCount -= 1
+        # Closing the last handle discards the engine's state, and a later
+        # load of the same path can be given the same handle value.
+        self._engine['refs'] -= 1
+        if self._engine['refs'] == 0:
+            del sim._engines[self._ramseslib._handle]
+
+    @property
+    def _paused(self):
+        """Whether the last call into this instance's engine left a run paused.
+
+        Every entry that starts or resumes a run (ramses, continue_simul,
+        get_Jac, run_ssa) returns 112 exactly when it pauses again; any other
+        return means the run ended, failed or never started. :meth:`endSim`
+        reads this, because the engine's own get_end_simul is 0 before any run
+        as well as during one. The value is shared through ``sim._engines``.
+        """
+        return self._engine['paused']
+
+    @_paused.setter
+    def _paused(self, value):
+        self._engine['paused'] = value
 
     def _c_func_wrapper(self, cdecl_text):
         """Parse a single C function declaration and configure its ctypes binding.
@@ -822,6 +844,9 @@ class sim(object):
         and after an earlier :meth:`endSim`. The engine is not called in those
         cases. :meth:`contSim`, :meth:`getJac` and :meth:`runSsa` still raise
         when no run is paused, since resuming nothing is a caller error.
+
+        Instances that load the same library drive one engine, so this ends a
+        run paused through any of them.
 
         :returns: ``0`` on success.
         :rtype: int

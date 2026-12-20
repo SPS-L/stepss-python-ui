@@ -145,6 +145,10 @@ against `tests/baselines/nordic_baseline.npz` via `tools/compare_trj.py`.
   the run, and `endSim()` calls the engine only while a run is paused: the
   last engine call returned 112. That is tracked in `sim._paused`, not read
   from `get_end_simul()`, which is 0 before any run as well as during one.
+  The flag is kept per loaded library (`sim._engines`, keyed on the handle),
+  not per object: two `sim` objects on one path get the same library and so
+  drive one engine, and the record is dropped when the last of them closes
+  the library, since a reload can reuse the handle value with fresh state.
   Without that guard `continue_simul` fails with -2 ("no simulation in
   progress") on engines after v4.00 (SPS-L/stepss-ramses#45), and with -1
   on "Load records" on v4.00 and earlier.
