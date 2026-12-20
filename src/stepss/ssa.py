@@ -1182,9 +1182,8 @@ def run(case, basename='ssa', t=None, workdir=None, jacobian=False,
     time-domain run afterwards. The copy is given one extra data file carrying
     ``$SCHEME DE``, read last so that it wins whatever the case set. An
     engine that still has the integrated scheme refuses the analysis under
-    ``$SCHEME IN``; a current engine has only the decomposed scheme, accepts
-    the record, and refuses ``$SCHEME IN`` in the case's own settings before
-    this file is read. The reference
+    ``$SCHEME IN``; a current engine has only the decomposed scheme and
+    accepts the record. The reference
     frame is not touched: the analysis runs under ``$OMEGA_REF SYN`` and
     ``$OMEGA_REF COI`` alike, and the two give one spectrum.
 
