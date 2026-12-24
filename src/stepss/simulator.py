@@ -742,7 +742,7 @@ class sim(object):
 
         :param branchName: the names of branches
         :type branchName: list of str
-        :returns: list of branch powers. These are active and reactive power at the origin and extremity respectively (p_orig, q_orig, p_extr, q_extr)
+        :returns: list of branch powers. These are active and reactive power at the origin and extremity respectively (p_orig, q_orig, p_extr, q_extr), in MW and Mvar
         :rtype: list of floats
 
         :Example:
@@ -773,7 +773,7 @@ class sim(object):
 
         :param branchName: the names of branches
         :type branchName: list of str
-        :returns: list of branch currents. These are x-y components at the origin and extremity respectively (ix_orig, iy_orig, ix_extr, iy_extr)
+        :returns: list of branch currents. These are x-y components at the origin and extremity respectively (ix_orig, iy_orig, ix_extr, iy_extr), in per unit on the system base power and the nominal voltage of the bus at that end
         :rtype: list of floats
 
         :Example:
