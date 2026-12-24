@@ -3,6 +3,7 @@
 import shutil
 from pathlib import Path
 
+import numpy as np
 import pytest
 
 import stepss
@@ -35,6 +36,15 @@ def kundur_case(work, dynfile):
 
 def interarea(res):
     band = [m for m in res.electromechanical().rows if 0.4 < m["freq"] < 0.9]
+    assert len(band) == 1
+    return band[0]
+
+
+def interarea_eigenvalue(matrix):
+    """The one eigenvalue of *matrix* in the inter-area band, above the axis."""
+    values = np.linalg.eigvals(matrix)
+    band = [v for v in values if 0.4 < v.imag / (2 * np.pi) < 0.9
+            and abs(v.real) < 1.0]
     assert len(band) == 1
     return band[0]
 
@@ -184,9 +194,8 @@ def test_run_with_jacobian_writes_all_seven_members(tmp_path):
     res = ssa.run(case, basename="ssa", workdir=tmp_path, jacobian=True)
     for name in ssa.members("ssa"):
         assert (tmp_path / name).is_file(), name
-    # The disturbance route retains a state matrix too, and bumps the counter
-    # itself. Reading it here is what proves both, since this route does not
-    # go through runSsa.
+    # The disturbance route does not go through runSsa, and its result carries
+    # the state matrix all the same.
     assert res.state_matrix.shape == (res.nstates, res.nstates)
 
 
@@ -219,22 +228,87 @@ def test_state_matrix_is_available_from_a_live_run(tmp_path):
     assert res.state_matrix.shape == (res.nstates, res.nstates)
 
 
-def test_state_matrix_refuses_after_a_later_analysis(tmp_path, monkeypatch):
-    """The engine retains one at a time and checks only the order."""
-    case = kundur_case(tmp_path, "dyn_noPSS.dat")
-    # The second analysis is triggered directly rather than through ssa.run(),
-    # so nothing changes the working directory for it and the engine would
-    # write its three files wherever pytest was started, which is the
-    # repository root. This is the only test that reaches the engine outside
-    # ssa.run(), and so the only one that needs this.
+def test_state_matrix_survives_a_later_run_of_another_case(tmp_path):
+    """The engine retains one matrix, and both cases have 70 states.
+
+    Each run makes its own simulator, and the two drive one engine, so the
+    second analysis replaces the matrix the engine retained for the first.
+    """
+    results, matrices = [], []
+    for tag, dynfile in (("pss", "dyn.dat"), ("nopss", "dyn_noPSS.dat")):
+        work = tmp_path / tag
+        work.mkdir()
+        results.append(ssa.run(kundur_case(work, dynfile), basename="ssa",
+                               workdir=work))
+        matrices.append(results[-1].state_matrix)
+    first, second = results
+    assert first.nstates == second.nstates == 70
+
+    assert np.array_equal(first.state_matrix, matrices[0])
+    assert interarea_eigenvalue(first.state_matrix) == pytest.approx(
+        -0.429 + 3.919j, abs=2e-3)
+    assert interarea_eigenvalue(second.state_matrix) == pytest.approx(
+        0.091 + 3.925j, abs=2e-3)
+
+
+def test_state_matrix_survives_a_later_EIG_record(tmp_path, monkeypatch):
+    """An EIG disturbance record runs an analysis that no method call announces."""
     monkeypatch.chdir(tmp_path)
     ram = stepss.sim()
-    first = ssa.run(case, basename="one", workdir=tmp_path, ram=ram, keep_open=True)
-    assert first.state_matrix.shape[0] == first.nstates
-    ram.runSsa("two", t=0.5)
-    with pytest.raises(RAMSESError, match="replaced"):
-        first.state_matrix
+    first = ssa.run(kundur_case(tmp_path, "dyn.dat"), basename="one",
+                    workdir=tmp_path, ram=ram)
+    before = first.state_matrix
     ram.endSim()
+
+    work = tmp_path / "later"
+    work.mkdir()
+    monkeypatch.chdir(work)
+    later = kundur_case(work, "dyn_noPSS.dat")
+    later.clearDst()
+    (work / "eig.dst").write_text(
+        "0.000 CONTINUE SOLVER BD 0.01 0.0001 0. ALL\n"
+        "0.010 EIG 'rec'\n"
+        "0.100 STOP\n")
+    later.addDst(str(work / "eig.dst"))
+    ram.execSim(later)
+    assert (work / "rec_modes.dat").is_file()
+    assert not np.array_equal(ram.getStateMatrix(), before)
+
+    assert np.array_equal(first.state_matrix, before)
+
+
+def test_changing_the_returned_state_matrix_leaves_the_result_alone(tmp_path):
+    res = ssa.run(kundur_case(tmp_path, "dyn_noPSS.dat"), basename="ssa",
+                  workdir=tmp_path)
+    before = res.state_matrix.copy()
+    res.state_matrix[:] = 0.0
+    assert np.array_equal(res.state_matrix, before)
+
+
+class WithoutStateMatrix:
+    """The loaded library, minus the two entries that hand over the matrix."""
+
+    def __init__(self, library):
+        self._library = library
+
+    def __getattr__(self, name):
+        if name.startswith("get_state_matrix"):
+            raise AttributeError(name)
+        return getattr(self._library, name)
+
+
+@pytest.mark.parametrize("jacobian", [False, True])
+def test_run_works_on_an_engine_without_the_state_matrix_entries(
+        tmp_path, jacobian):
+    """Only reading the matrix fails there; the modes are in the files."""
+    ram = stepss.sim()
+    ram._ramseslib = WithoutStateMatrix(ram._ramseslib)
+    res = ssa.run(kundur_case(tmp_path, "dyn_noPSS.dat"), basename="ssa",
+                  workdir=tmp_path, ram=ram, jacobian=jacobian)
+    ram.endSim()
+    assert len(res.modes) == res.nstates
+    with pytest.raises(RAMSESError, match="exports no get_state_matrix_size"):
+        res.state_matrix
 
 
 def test_state_matrix_is_absent_from_results_read_from_disk(tmp_path):

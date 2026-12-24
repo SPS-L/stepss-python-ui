@@ -43,9 +43,11 @@ class sim(object):
 
     ramsesCount = 0  # number of active sim instances
     # One record per loaded engine library, keyed on its handle: how many
-    # instances hold it, and whether it has a run paused. Loading a path that
-    # is already loaded returns the same library, and so the same engine, so
-    # the instances on it share the record. See the _paused property.
+    # instances hold it, whether it has a run paused, and the STOP time and
+    # trace file of the case it loaded last. Loading a path that is already
+    # loaded returns the same library, and so the same engine, so the
+    # instances on it share the record. See the _paused, _stopTime and
+    # _traceFile properties.
     _engines = {}
     os.environ["KMP_DUPLICATE_LIB_OK"] = "TRUE"
 
@@ -97,21 +99,11 @@ class sim(object):
 
         sim.ramsesCount += 1
         self._engine = sim._engines.setdefault(self._ramseslib._handle,
-                                               {'refs': 0, 'paused': False})
+                                               {'refs': 0, 'paused': False,
+                                                'stopTime': None,
+                                                'traceFile': None})
         self._engine['refs'] += 1
         self._ramsesNum = sim.ramsesCount  # This is the current instance of Ramses
-        # How many small-signal analyses this instance has completed. The
-        # engine retains one state matrix at a time and get_state_matrix
-        # refuses only an order mismatch, so two runs agreeing on nx, which is
-        # what re-running one case with changed data produces, would let a
-        # stale result hand back the newer matrix. A stepss.ssa.Results
-        # compares against this to refuse that instead.
-        self._ssaGeneration = 0
-        # What a run must reach to count as finished: the STOP time of the
-        # case's disturbance file, and the trace file the engine logs to (its
-        # log unit is opened in append mode on that file). See _checkReachedStop.
-        self._stopTime = None
-        self._traceFile = None
         self._setcalls()
 
     def __del__(self):
@@ -151,6 +143,33 @@ class sim(object):
     @_paused.setter
     def _paused(self, value):
         self._engine['paused'] = value
+
+    @property
+    def _stopTime(self):
+        """The time a run must reach to count as finished, or None if unknown.
+
+        The STOP time of the disturbance file of the case the engine loaded
+        last, or an earlier STOP added at run time. :meth:`_checkReachedStop`
+        reads this. The value is shared through ``sim._engines``.
+        """
+        return self._engine['stopTime']
+
+    @_stopTime.setter
+    def _stopTime(self, value):
+        self._engine['stopTime'] = value
+
+    @property
+    def _traceFile(self):
+        """The trace file the engine logs to, or None before any run.
+
+        The engine opens its log unit in append mode on that file. The value
+        is shared through ``sim._engines``.
+        """
+        return self._engine['traceFile']
+
+    @_traceFile.setter
+    def _traceFile(self, value):
+        self._engine['traceFile'] = value
 
     def _c_func_wrapper(self, cdecl_text):
         """Parse a single C function declaration and configure its ctypes binding.
@@ -335,15 +354,6 @@ class sim(object):
 
         return A, E
 
-    def _noteSsaAnalysis(self):
-        """Record that a small-signal analysis has completed on this instance.
-
-        Called by :meth:`runSsa` and by :func:`stepss.ssa.run`'s disturbance
-        route, which are the two ways an analysis can be triggered. Both
-        replace the state matrix the engine retains.
-        """
-        self._ssaGeneration += 1
-
     def runSsa(self, basename, t=None):
         """Run the small-signal analysis and write its three results files.
 
@@ -418,7 +428,6 @@ class sim(object):
         if (retval != 0) and (retval != 112):
             raise RAMSESError('RAMSES: Function runSsa() failed with the flag %i. '
                               'Last message was: %s' % (retval, self.getLastErr()))
-        self._noteSsaAnalysis()
         return basename
 
     def getStateMatrix(self):

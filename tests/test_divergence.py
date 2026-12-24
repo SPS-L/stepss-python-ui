@@ -280,3 +280,16 @@ def test_a_stop_added_at_run_time_moves_the_check(tmp_path):
     ram.addDisturb(2.0, "STOP")
     engine.flag, engine.t_end = 0, 2.0
     assert ram.contSim(ram.getInfTime()) == 0
+
+
+def test_an_early_end_raises_through_another_simulator_on_the_library(tmp_path):
+    from stepss.globals import RAMSESError
+
+    engine = FakeEngine(112, 0.2)
+    ram, case = faked(tmp_path, engine)
+    other = FakeSim(engine)
+    other._engine = ram._engine  # one library, one record
+    ram.execSim(case, pause=0.2)
+    engine.flag, engine.t_end = 0, 0.35
+    with pytest.raises(RAMSESError, match="before the STOP time 3.0000 s"):
+        other.contSim(other.getInfTime())

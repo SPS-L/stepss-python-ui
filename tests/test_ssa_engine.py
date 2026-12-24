@@ -114,13 +114,17 @@ def test_getStateMatrix_raises_before_any_analysis(kundur):
         ram.getStateMatrix()
 
 
-def test_the_analysis_counter_advances_on_every_run(kundur):
-    ram, _ = kundur
-    assert ram._ssaGeneration == 0
+def test_getStateMatrix_is_that_of_the_last_analysis(kundur):
+    ram, work = kundur
     ram.runSsa("first")
-    assert ram._ssaGeneration == 1
-    ram.runSsa("second", t=0.5)
-    assert ram._ssaGeneration == 2
+    first = ram.getStateMatrix()
+    ram.addDisturb(0.5, "BREAKER BRANCH 7-8#1 0 0")
+    ram.runSsa("second", t=1.0)
+    second = ram.getStateMatrix()
+    assert not np.array_equal(first, second)
+    res = ssa.load(work, "second")
+    assert _worst(np.linalg.eigvals(second),
+                  res.modes["re"] + 1j * res.modes["im"]) < 1e-6
 
 
 # ---------------------------------------------------------------------------

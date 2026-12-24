@@ -504,6 +504,11 @@ class ModeView(object):
         return ax
 
 
+_NO_MATRIX_ON_DISK = (
+    'RAMSES: the state matrix lives in the engine and is in none of the '
+    'results files, so it is available on a live run made with ssa.run() only.')
+
+
 class Results(object):
     """One small-signal run: the three files the engine wrote, and its header.
 
@@ -512,18 +517,20 @@ class Results(object):
     """
 
     def __init__(self, modes, header, participation, shapes, directory,
-                 basename, ram=None, generation=None):
+                 basename, ram=None, state_matrix=None,
+                 no_matrix_reason=_NO_MATRIX_ON_DISK):
         """:param numpy.ndarray modes: a :data:`MODE_DTYPE` array
         :param dict header: as :func:`_read_modes` returns
         :param dict participation: as :func:`_read_pf` returns
         :param dict shapes: as :func:`_read_ms` returns
         :param str directory: where the files were read from
         :param str basename: the run's basename
-        :param ram: the simulator this run was made with, for the state matrix
+        :param ram: the simulator this run was made with
         :type ram: stepss.simulator.sim or None
-        :param generation: the value of the simulator's analysis counter when
-                           this run was produced
-        :type generation: int or None
+        :param state_matrix: the matrix the engine reduced for this run
+        :type state_matrix: numpy.ndarray or None
+        :param str no_matrix_reason: the error to raise when *state_matrix* is
+                                     None and the matrix is asked for
         """
         self.modes = modes
         self.nstates = header['nstates']
@@ -537,7 +544,8 @@ class Results(object):
         self._participation = participation
         self._shapes = shapes
         self._ram = ram
-        self._generation = generation
+        self._state_matrix = state_matrix
+        self._no_matrix_reason = no_matrix_reason
 
     def view(self):
         """Every mode, as a selection.
@@ -669,31 +677,23 @@ class Results(object):
     def state_matrix(self):
         """The state matrix the engine reduced for this run.
 
-        Lazy rather than captured, because ``nstates`` can reach the engine's
-        ceiling of 5000, at which the dense matrix is 200 MB, and most runs
-        never read it.
+        :func:`run` takes it from the engine as soon as the analysis is done,
+        because the engine retains one matrix at a time and a later analysis,
+        from any simulator or from an ``EIG`` disturbance record, replaces it.
+        It stays with the result, whatever is run afterwards, and occupies
+        ``8 * nstates**2`` bytes: 40 kB at 70 states, 200 MB at 5000.
 
-        The engine retains one matrix at a time and ``get_state_matrix``
-        refuses only an order mismatch, so a later analysis of a case with the
-        same state count would otherwise be handed back silently. This checks
-        the simulator's analysis counter instead.
+        Each access returns a copy, so changing the returned array leaves
+        this run's own matrix alone.
 
         :rtype: numpy.ndarray
         :raises RAMSESError: if this run was read from disk rather than made
-                             here, or a later analysis has replaced the matrix
+                             here, or the engine library could not hand the
+                             matrix over
         """
-        if self._ram is None:
-            raise RAMSESError(
-                'RAMSES: the state matrix lives in the engine and is in none of '
-                'the results files, so it is available on a live run made with '
-                'ssa.run() only.')
-        if self._ram._ssaGeneration != self._generation:
-            raise RAMSESError(
-                'RAMSES: a later analysis has replaced the retained state '
-                'matrix; this run was analysis %d and the engine now holds %d. '
-                'Read the state matrix before starting the next analysis.'
-                % (self._generation, self._ram._ssaGeneration))
-        return self._ram.getStateMatrix()
+        if self._state_matrix is None:
+            raise RAMSESError(self._no_matrix_reason)
+        return self._state_matrix.copy()
 
     def summary(self):
         """Print the run's header and its mode counts.
@@ -1326,10 +1326,8 @@ def run(case, basename='ssa', t=None, workdir=None, jacobian=False,
             ram.addDisturb(when, "JAC '%s'" % basename)
             ram.addDisturb(when, "EIG '%s'" % basename)
             ram.contSim(when + _STOP_MARGIN)
-            ram._noteSsaAnalysis()
         else:
             ram.runSsa(basename, when)
-        generation = ram._ssaGeneration
 
         modes_path = os.path.join(target, basename + RESULT_SUFFIXES[0])
         if not os.path.isfile(modes_path):
@@ -1340,11 +1338,24 @@ def run(case, basename='ssa', t=None, workdir=None, jacobian=False,
                 'states at all. The engine says which: %s'
                 % ram.getLastErr())
 
+        # Taken here because the engine retains only the last analysis. A
+        # library that cannot hand the matrix over still wrote the results
+        # files, so that is reported when the matrix is read and not here.
+        # The message is kept and not the exception, whose traceback would
+        # keep this frame alive with the result.
+        state_matrix = no_matrix_reason = None
+        try:
+            state_matrix = ram.getStateMatrix()
+        except RAMSESError as err:
+            no_matrix_reason = str(err)
+
         modes, header = _read_modes(_read_text(modes_path))
         return Results(modes, header,
                        _read_pf(_optional_text(target, basename, '_pf.dat')),
                        _read_ms(_optional_text(target, basename, '_ms.dat')),
-                       target, basename, ram=ram, generation=generation)
+                       target, basename, ram=ram,
+                       state_matrix=state_matrix,
+                       no_matrix_reason=no_matrix_reason)
     finally:
         # Nested, so the working directory comes back on every path. endSim
         # reaches the engine through ctypes and can raise something other than

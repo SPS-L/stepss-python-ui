@@ -138,6 +138,58 @@ def test_endSim_after_another_simulator_ran_to_the_end_returns_0(two):
     assert a.endSim() == 0
 
 
+# The STOP time a run is checked against, and the trace file quoted when it
+# falls short, belong to the case the engine has loaded, whichever simulator
+# loaded it.
+
+def stopping_at(case, work, stop):
+    """*case* with a disturbance file that does nothing until *stop* seconds."""
+    dst = work / ("stop%g.dst" % stop)
+    dst.write_text("0.000 CONTINUE SOLVER BD 0.01 0.0001 0. ALL\n"
+                   "%.3f STOP\n" % stop)
+    case.clearDst()
+    case.addDst(dst.name)
+    return case
+
+
+def test_contSim_checks_the_STOP_of_a_case_another_simulator_loaded(two, work):
+    a, b, case, case2 = two
+    b.execSim(stopping_at(case2, work, 3.0))
+    a.execSim(stopping_at(case, work, 1.0), 0.5)
+    assert b.contSim(b.getInfTime()) == 0
+    assert b.getSimTime() == pytest.approx(1.0)
+
+
+def test_a_STOP_added_through_another_simulator_moves_the_check(two, work):
+    a, b, case, _ = two
+    a.execSim(stopping_at(case, work, 3.0), 0.5)
+    b.addDisturb(1.0, "STOP")
+    assert a.contSim(a.getInfTime()) == 0
+    assert a.getSimTime() == pytest.approx(1.0)
+
+
+def test_making_a_simulator_keeps_the_STOP_and_trace_of_a_paused_run(kundur):
+    ram, case, work = kundur
+    ram.execSim(stopping_at(case, work, 3.0), 0.5)
+    other = stepss.sim(LIB_DIR)
+    for each in (ram, other):
+        assert each._stopTime == 3.0
+        assert each._traceFile == "out.trace"
+    ram.endSim()
+
+
+def test_a_reloaded_library_has_no_STOP_to_check(work):
+    ram = stepss.sim(LIB_DIR)
+    ram.execSim(kundur_case(), 1.0)
+    del ram
+    gc.collect()
+    fresh = stepss.sim(LIB_DIR)
+    assert fresh._stopTime is None
+    assert fresh._traceFile is None
+    del fresh
+    gc.collect()
+
+
 def test_endSim_after_the_library_was_reloaded_returns_0(work):
     """Unloading the library discards its paused run, and a reload of the
     same path can be given the same handle."""
