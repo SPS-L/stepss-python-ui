@@ -2,7 +2,7 @@
 
 `nordic_baseline.npz`: the Nordic voltage-collapse trajectory, all 1417
 columns interpolated onto a 0 : 0.2 : 150 s grid, plus the final simulated
-time (163.14 s, the `sim_minmaxvolt` trip instant). Consumed by
+time (162.90 s, the `sim_minmaxvolt` trip instant). Consumed by
 `tests/test_nordic.py` via `tools/compare_trj.py compare`.
 
 This file is byte-identical to `stepss-ramses/tests/baselines/nordic_baseline.npz`.

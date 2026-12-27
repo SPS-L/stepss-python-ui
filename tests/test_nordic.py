@@ -5,7 +5,7 @@ volt_rat_A + short_trip_branch.dst -- but through the C API rather than the
 standalone executable, and compares the trajectory against the shared
 baseline.
 
-The collapse is by design: sim_minmaxvolt trips at t = 163.14 s, RAMSES
+The collapse is by design: sim_minmaxvolt trips at t = 162.90 s, RAMSES
 returns flag -1, and stepss turns that into a RAMSESError. A run that
 completes without raising is a regression, not a success.
 """
@@ -23,7 +23,7 @@ BASELINE = REPO_ROOT / "tests" / "baselines" / "nordic_baseline.npz"
 COMPARATOR = REPO_ROOT / "tools" / "compare_trj.py"
 
 # Measured on the bundled library; the comparator also enforces it to +/- 1 s.
-EXPECTED_TRIP_TIME = 163.14
+EXPECTED_TRIP_TIME = 162.90
 TRIP_TOL = 1.0
 
 
