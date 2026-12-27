@@ -7,7 +7,11 @@ FAILURES=0
 fail() { echo "FAIL: $*"; FAILURES=$((FAILURES + 1)); }
 ok()   { echo "ok: $*"; }
 
-TMPD="$(mktemp -d)"
+# An empty STEPSS_ROOT makes bump_version.sh edit the repository it lives in, so
+# the test stops when it has no directory to point it at.
+no_tmpdir() { echo "FAIL: mktemp made no temporary directory" >&2; exit 1; }
+
+TMPD="$(mktemp -d)" || no_tmpdir
 trap 'rm -rf "$TMPD"' EXIT
 
 g() { sed -n "s/^$2[[:space:]]*=[[:space:]]*[\"']\([^\"']*\)[\"'].*/\1/p" "$1" | head -n1; }
@@ -125,7 +129,8 @@ RC=$?
 # expect_ramses <bundled> <tag> <want> <stepss-tags>
 expect_ramses() {
     local d out
-    d="$(mktemp -d "$TMPD/new.XXXXXX")"; make_tree "$d" "0.3.5" "$1" "v1.7.2"
+    d="$(mktemp -d "$TMPD/new.XXXXXX")" || no_tmpdir
+    make_tree "$d" "0.3.5" "$1" "v1.7.2"
     out="$(run "$d" "$4" ramses "$2")"
     [ "$out" = "$3" ] && ok "ramses $2 after '$1' gives $3" \
         || fail "ramses $2 after '$1' printed '$out', want '$3'"
@@ -137,7 +142,8 @@ expect_ramses() {
 refuse_ramses() {
     local d out rc label
     label="ramses $(printf '%q' "$2") after '$1'"
-    d="$(mktemp -d "$TMPD/ref.XXXXXX")"; make_tree "$d" "0.3.5" "$1" "v1.7.2"
+    d="$(mktemp -d "$TMPD/ref.XXXXXX")" || no_tmpdir
+    make_tree "$d" "0.3.5" "$1" "v1.7.2"
     cp -R "$d/src" "$d/before"
     out="$(run "$d" "v4.06" ramses "$2" 2>"$d/err")"; rc=$?
     [ "$rc" -eq 1 ] && ok "$label exits 1" || fail "$label exited $rc, want 1"
@@ -188,7 +194,8 @@ refuse_ramses "" v4.07 "MAJOR.MINOR"
 # The rule is for a new RAMSES tag only: a padded bundled version stays a
 # valid base for the other two sources.
 for ARGS in "helios v1.7.3" "manual"; do
-    D9="$(mktemp -d "$TMPD/base.XXXXXX")"; make_tree "$D9" "4.06" "v4.06" "v1.7.2"
+    D9="$(mktemp -d "$TMPD/base.XXXXXX")" || no_tmpdir
+    make_tree "$D9" "4.06" "v4.06" "v1.7.2"
     # shellcheck disable=SC2086  # the source and its tag are two arguments
     OUT="$(run "$D9" "v4.06" $ARGS)"
     [ "$OUT" = "4.06.1" ] && ok "$ARGS on v4.06 gives 4.06.1" \

@@ -8,7 +8,7 @@ FAILURES=0
 fail() { echo "FAIL: $*"; FAILURES=$((FAILURES + 1)); }
 ok()   { echo "ok: $*"; }
 
-TMPD="$(mktemp -d)"
+TMPD="$(mktemp -d)" || { echo "FAIL: mktemp made no temporary directory" >&2; exit 1; }
 trap 'rm -rf "$TMPD"' EXIT
 
 mkdir -p "$TMPD/libs"/{lin,win,mac}
