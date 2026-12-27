@@ -10,4 +10,4 @@ leading components of __version__ always name the library bundled here.
 """
 
 RAMSES_VERSION = "v4.05"
-HELIOS_VERSION = "v1.7.1"
+HELIOS_VERSION = "v1.7.2"
