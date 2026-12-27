@@ -166,12 +166,34 @@ def test_manifest_omits_absent_keys():
 
 
 def test_manifest_round_trips_every_key():
-    original = ssa.Manifest("ssa", 3.81, 0.001, "stepss 3.81")
+    original = ssa.Manifest("ssa", "3.81", 0.001, "stepss 3.81")
     back = ssa.Manifest.parse(original.text())
     assert back.basename == "ssa"
-    assert back.engine_version == pytest.approx(3.81)
+    assert back.engine_version == "3.81"
     assert back.time == pytest.approx(0.001)
     assert back.saved_by == "stepss 3.81"
+
+
+@pytest.mark.parametrize("version", ["4.7", "4.10", "4.06"])
+def test_manifest_round_trips_the_engine_version_as_written(version):
+    """4.10 is a later engine than 4.9; read as a number it would be 4.1."""
+    text = ssa.Manifest("ssa", version, None, None).text()
+    assert "\nengine_version %s\n" % version in text
+    assert ssa.Manifest.parse(text).engine_version == version
+
+
+@pytest.mark.parametrize("token, expected", [
+    ("3.79", "3.79"),
+    ("unknown", None),
+    ("4", None),
+    ("4.7.1", None),
+    ("nan", None),
+    ("", None),
+])
+def test_manifest_reads_an_engine_version_only_when_it_is_one(token, expected):
+    text = ("# STEPSS small-signal archive v1\nbasename ssa\n"
+            "engine_version %s\n" % token)
+    assert ssa.Manifest.parse(text).engine_version == expected
 
 
 def test_manifest_ignores_a_key_it_does_not_know():

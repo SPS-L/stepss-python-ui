@@ -52,6 +52,14 @@ expect 3.58   3.58.0 level
 expect 3.58.0 3.58   level
 expect 3.59   3.58.9 ahead
 
+# --- the parts are whole numbers, not decimals ---------------------------
+# PyPI drops leading zeros, so it lists 4.06 as 4.6.
+expect 4.06   4.6    level
+expect 4.7    4.6    ahead
+expect 4.10   4.9    ahead
+expect 4.7.1  4.7    ahead
+expect 5.0    4.10   ahead
+
 # --- the pre-scheme versions still compare -------------------------------
 expect 0.3.5  0.3.5  level
 expect 3.58   0.3.5  ahead

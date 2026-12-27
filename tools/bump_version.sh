@@ -23,6 +23,13 @@
 # and the other keeps whatever it had; `manual` changes neither. Prints the new
 # stepss version (no 'v' prefix) on stdout; the release workflow reads that.
 #
+# A new RAMSES tag must be vMAJOR.MINOR without zero padding (v4.7, v4.10,
+# v5.0) and newer than the bundled one, comparing the parts as whole numbers;
+# anything else is refused before a file is written. PyPI drops leading zeros,
+# so v4.07 would reach it as the 4.7 of another release. The tag already
+# bundled is accepted as it is spelled, which is what a forced re-run or a
+# rehearsal passes.
+#
 # STEPSS_ROOT overrides the repository root, and STEPSS_TAGS overrides the
 # tag list (newline-separated), both for tests.
 set -u
@@ -57,6 +64,7 @@ CUR="$(read_assign "$INIT" __version__)"
 
 RAMSES_VER="$(read_assign "$BUNDLED" RAMSES_VERSION)"
 HELIOS_VER="$(read_assign "$BUNDLED" HELIOS_VERSION)"
+OLD_RAMSES_VER="$RAMSES_VER"
 if [ "$SOURCE" = "ramses" ]; then
     RAMSES_VER="$TAG"
 elif [ "$SOURCE" = "helios" ]; then
@@ -72,12 +80,30 @@ else
     TAGS="$(git -C "$ROOT" tag --list 2>/dev/null)" || TAGS=""
 fi
 
-NEW="$(RAMSES_VER="$RAMSES_VER" TAGS="$TAGS" python3 - <<'PYEOF'
+NEW="$(RAMSES_VER="$RAMSES_VER" OLD_RAMSES_VER="$OLD_RAMSES_VER" TAGS="$TAGS" python3 - <<'PYEOF'
 import os, re, sys
 
-base = os.environ["RAMSES_VER"].lstrip("vV").strip()
-if not re.fullmatch(r"[0-9]+(\.[0-9]+)*", base):
-    sys.exit("FAIL: RAMSES_VERSION %r is not a numeric version" % base)
+def bare(version):
+    number = version.lstrip("vV").strip()
+    if not re.fullmatch(r"[0-9]+(\.[0-9]+)*", number):
+        sys.exit("FAIL: RAMSES_VERSION %r is not a numeric version" % number)
+    return number
+
+def key(version):
+    return [int(part) for part in bare(version).split(".")]
+
+# The two differ only when a RAMSES release brings a tag that is not bundled
+# yet; helios and manual carry the bundled one forward.
+new, old = os.environ["RAMSES_VER"], os.environ["OLD_RAMSES_VER"]
+if new != old:
+    if not re.fullmatch(r"v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)", new):
+        sys.exit("FAIL: RAMSES tag %r is not vMAJOR.MINOR without zero padding, "
+                 "such as v4.7 or v4.10" % new)
+    if old and key(new) <= key(old):
+        sys.exit("FAIL: RAMSES tag %s is not newer than the bundled %s; the "
+                 "parts are compared as whole numbers" % (new, old))
+
+base = bare(new)
 
 tags = set(os.environ["TAGS"].split())
 counters = [

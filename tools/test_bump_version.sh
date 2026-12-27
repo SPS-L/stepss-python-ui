@@ -121,6 +121,80 @@ RC=$?
 [ -z "$OUT" ] && ok "non-numeric RAMSES_VERSION prints nothing" \
     || fail "printed '$OUT'"
 
+# --- the shape and order of a new RAMSES tag -----------------------------
+# expect_ramses <bundled> <tag> <want> <stepss-tags>
+expect_ramses() {
+    local d out
+    d="$(mktemp -d "$TMPD/new.XXXXXX")"; make_tree "$d" "0.3.5" "$1" "v1.7.2"
+    out="$(run "$d" "$4" ramses "$2")"
+    [ "$out" = "$3" ] && ok "ramses $2 after '$1' gives $3" \
+        || fail "ramses $2 after '$1' printed '$out', want '$3'"
+    [ "$(g "$d/src/stepss/_bundled.py" RAMSES_VERSION)" = "$2" ] \
+        && ok "ramses $2 after '$1' is recorded" || fail "ramses $2 after '$1' not recorded"
+}
+
+# refuse_ramses <bundled> <tag> <word of the reason>
+refuse_ramses() {
+    local d out rc label
+    label="ramses $(printf '%q' "$2") after '$1'"
+    d="$(mktemp -d "$TMPD/ref.XXXXXX")"; make_tree "$d" "0.3.5" "$1" "v1.7.2"
+    cp -R "$d/src" "$d/before"
+    out="$(run "$d" "v4.06" ramses "$2" 2>"$d/err")"; rc=$?
+    [ "$rc" -eq 1 ] && ok "$label exits 1" || fail "$label exited $rc, want 1"
+    [ -z "$out" ] && ok "$label prints nothing on stdout" || fail "$label printed '$out'"
+    grep -q "^FAIL: .*$3" "$d/err" && ok "$label says '$3'" \
+        || fail "$label does not say '$3': $(cat "$d/err")"
+    diff -r "$d/before" "$d/src" >/dev/null && ok "$label changes no file" \
+        || fail "$label changed a file"
+}
+
+# One tree through consecutive releases, so each step sees the files the
+# previous one wrote.
+D8="$TMPD/unpadded"; make_tree "$D8" "4.06" "v4.06" "v1.7.2"
+TAGS8="v4.06"
+step() {  # step <want> <args...>
+    local want="$1" out; shift
+    out="$(run "$D8" "$TAGS8" "$@")"
+    [ "$out" = "$want" ] && ok "$* gives $want" || fail "$* printed '$out', want '$want'"
+    TAGS8="$TAGS8
+v$out"
+}
+step 4.7   ramses v4.7
+step 4.7.1 helios v1.8.0
+step 4.10  ramses v4.10
+step 5.0   ramses v5.0
+
+refuse_ramses v4.06 v4.07  "MAJOR.MINOR"
+refuse_ramses v4.06 v4.7.1 "MAJOR.MINOR"
+refuse_ramses v4.06 v5.00  "MAJOR.MINOR"
+refuse_ramses v4.06 v04.7  "MAJOR.MINOR"
+refuse_ramses v4.06 4.7    "MAJOR.MINOR"
+refuse_ramses v4.06 "v4.7
+v4.7"                      "MAJOR.MINOR"
+refuse_ramses v4.06 v4.05  "MAJOR.MINOR"
+refuse_ramses v4.06 v4.1   "not newer"
+refuse_ramses v4.06 v4.6   "not newer"
+refuse_ramses v4.10 v4.9   "not newer"
+refuse_ramses junk  v4.7   "not a numeric version"
+
+# The bundled tag itself is accepted whatever its shape: a forced re-run or a
+# rehearsal names it again.
+expect_ramses v4.06 v4.06 4.06.1 "v4.06"
+
+# With nothing bundled there is nothing to compare, so only the shape counts.
+expect_ramses "" v4.7 4.7 ""
+refuse_ramses "" v4.07 "MAJOR.MINOR"
+
+# The rule is for a new RAMSES tag only: a padded bundled version stays a
+# valid base for the other two sources.
+for ARGS in "helios v1.7.3" "manual"; do
+    D9="$(mktemp -d "$TMPD/base.XXXXXX")"; make_tree "$D9" "4.06" "v4.06" "v1.7.2"
+    # shellcheck disable=SC2086  # the source and its tag are two arguments
+    OUT="$(run "$D9" "v4.06" $ARGS)"
+    [ "$OUT" = "4.06.1" ] && ok "$ARGS on v4.06 gives 4.06.1" \
+        || fail "$ARGS on v4.06 printed '$OUT', want '4.06.1'"
+done
+
 # --- the files must stay importable --------------------------------------
 python3 -c "
 import ast

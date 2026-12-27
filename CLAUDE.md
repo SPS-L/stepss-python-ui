@@ -39,10 +39,19 @@ and same algorithm as `next_version` in stepss-java-ui's `tools/ci/release.py`:
 
 | Trigger | Version |
 |---|---|
-| ramses publishes v3.57 | `3.57` |
-| helios publishes after that | `3.57.1` |
-| python-only release after that | `3.57.2` |
-| ramses publishes v3.58 | `3.58` |
+| ramses publishes v4.9 | `4.9` |
+| helios publishes after that | `4.9.1` |
+| python-only release after that | `4.9.2` |
+| ramses publishes v4.10 | `4.10` |
+
+A RAMSES tag is `vMAJOR.MINOR` without zero padding, and its parts are whole
+numbers: v4.10 follows v4.9 and is newer than v4.1. `tools/bump_version.sh`
+refuses a new RAMSES tag of any other shape (`v4.07`, `v4.7.1`, `v5.00`) and one
+that is not newer than the bundled tag, before it writes a file. That includes a
+rehearsal of an older tag. The tag already bundled is accepted as it is spelled,
+so a forced re-run or a rehearsal of `v4.06` works. `v4.00` to `v4.06` are padded
+and stay valid; PyPI drops the leading zero and lists them as 4.0 to 4.6, so
+`v4.6` would be the same release as `v4.06` and is refused after it.
 
 `tools/bump_version.sh` derives the counter from **the tags that already
 exist**, not from a stored number, so there is nothing to drift out of step: a

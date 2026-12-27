@@ -35,6 +35,7 @@ the semantics the graphical interface uses.
 
 import os
 import io
+import re
 import tarfile
 import tempfile
 import zipfile
@@ -1392,6 +1393,10 @@ class Manifest(namedtuple('Manifest', 'basename engine_version time saved_by')):
     rather than zero. There are no threshold fields: the analysis record has no
     thresholds to record, and the one floor the engine applies is written into
     the modes file itself as ``pf_floor``.
+
+    ``engine_version`` is text, such as ``'4.10'``, because its two parts are
+    whole numbers: 4.10 is newer than 4.9 and is not 4.1, which is what it
+    would become as a float.
     """
 
     __slots__ = ()
@@ -1422,7 +1427,7 @@ class Manifest(namedtuple('Manifest', 'basename engine_version time saved_by')):
             'basename ' + self.basename,
         ]
         if self.engine_version is not None:
-            lines.append('engine_version %.2f' % self.engine_version)
+            lines.append('engine_version ' + self.engine_version)
         if self.time is not None:
             lines.append('t %.6f' % self.time)
         if self.saved_by:
@@ -1470,9 +1475,21 @@ class Manifest(namedtuple('Manifest', 'basename engine_version time saved_by')):
             raise RAMSESError('RAMSES: its %s names an unusable basename %r.'
                               % (MANIFEST_NAME, fields['basename']))
         return cls(fields['basename'],
-                   _float_or_none(fields['engine_version']),
+                   _version_or_none(fields['engine_version']),
                    _float_or_none(fields['t']),
                    fields['saved_by'])
+
+
+def _version_or_none(token):
+    """*token* unchanged when it is an engine version N.N, or else None.
+
+    :param token: the text
+    :type token: str or None
+    :rtype: str or None
+    """
+    if token is not None and re.fullmatch(r'[0-9]+\.[0-9]+', token):
+        return token
+    return None
 
 
 def _float_or_none(token):
