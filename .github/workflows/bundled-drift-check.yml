@@ -1,21 +1,9 @@
 name: bundled-drift-check
 
-# sync-upstream-release.yml serialises on the stepss-sync concurrency
-# group, which holds at most one pending run. If a second upstream release
-# dispatches while a sync is still running, the queued run is superseded and
-# cancelled *before it gets a runner* -- zero jobs execute -- so nothing
-# inside that workflow ever has a chance to report the loss. A failed run,
-# an expired STEPSS_TOKEN, or an upstream that never dispatched at all
-# are silent the same way. This workflow catches all of those causes at
-# once, on a schedule, by comparing what master actually bundles against
-# what each upstream has actually released, independent of how a sync might
-# have been dropped.
-#
-# It also checks the other end of the pipeline. A sync cancelled after the
-# fast-forward but before or during the PyPI upload leaves master matching
-# upstream -- the bundled comparison reads clean -- while the version never
-# reaches PyPI. Comparing master's __version__ against PyPI's latest is what
-# makes that state visible instead of permanently silent.
+# A release of this package that never started leaves no trace here: a queued run
+# superseded in the stepss-sync group executes no job, and a lost dispatch
+# starts none. This compares, once a day, the version on master with the latest
+# STEPSS release and with PyPI, and files an issue when they differ.
 on:
   schedule:
     - cron: '23 5 * * *'
@@ -36,66 +24,27 @@ jobs:
         with:
           ref: master
 
-      - name: Read the bundled versions
-        id: bundled
-        run: |
-          BUNDLED="src/stepss/_bundled.py"
-          [ -f "$BUNDLED" ] || { echo "FAIL: not found: $BUNDLED"; exit 1; }
-          # Same sed style tools/bump_version.sh's read_assign() uses.
-          RAMSES="$(sed -n "s/^RAMSES_VERSION[[:space:]]*=[[:space:]]*[\"']\([^\"']*\)[\"'].*/\1/p" "$BUNDLED" | head -n1)"
-          HELIOS="$(sed -n "s/^HELIOS_VERSION[[:space:]]*=[[:space:]]*[\"']\([^\"']*\)[\"'].*/\1/p" "$BUNDLED" | head -n1)"
-          [ -n "$RAMSES" ] || { echo "FAIL: RAMSES_VERSION not found in $BUNDLED"; exit 1; }
-          [ -n "$HELIOS" ] || { echo "FAIL: HELIOS_VERSION not found in $BUNDLED"; exit 1; }
-          echo "ramses=$RAMSES" >> "$GITHUB_OUTPUT"
-          echo "helios=$HELIOS" >> "$GITHUB_OUTPUT"
-          echo "Bundled: ramses=$RAMSES helios=$HELIOS"
-
-      - name: Compare against upstream latest
+      - name: Compare master's version against the latest STEPSS release
         id: compare
         env:
-          GH_TOKEN: ${{ secrets.STEPSS_TOKEN }}
-          RAMSES_BUNDLED: ${{ steps.bundled.outputs.ramses }}
-          HELIOS_BUNDLED: ${{ steps.bundled.outputs.helios }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          # `gh release list ... -q '.[].tagName'` prints nothing both when
-          # the call fails AND when a repo genuinely has zero non-prerelease
-          # releases. Neither case may silently compare as "" != bundled, so
-          # both a non-zero exit (caught by set -e, since a bare `x=$(cmd)`
-          # assignment propagates the command's exit status) and an empty
-          # result are treated as a hard failure here.
-          latest_release() {
-            local repo="$1" tag
-            tag="$(gh release list --repo "$repo" --exclude-pre-releases --limit 1 --json tagName -q '.[].tagName')"
-            if [ -z "$tag" ]; then
-              echo "FAIL: no non-prerelease release found for $repo (or the API call returned nothing)" >&2
-              exit 1
-            fi
-            printf '%s' "$tag"
-          }
+          CURRENT="v$(sed -n "s/^__version__[[:space:]]*=[[:space:]]*[\"']\([^\"']*\)[\"'].*/\1/p" src/stepss/__init__.py | head -n1)"
+          LATEST="$(gh api repos/SPS-L/stepss-java-ui/releases/latest --jq .tag_name)"
+          [ "$CURRENT" != v ] && [ -n "$LATEST" ] || { echo "FAIL: a version could not be read"; exit 1; }
+          echo "stepss: master=$CURRENT latest STEPSS=$LATEST"
+          if [ "$CURRENT" = "$LATEST" ]; then DRIFT=false; else DRIFT=true; fi
+          {
+            echo "drift=$DRIFT"
+            echo "current=$CURRENT"
+            echo "latest=$LATEST"
+          } >> "$GITHUB_OUTPUT"
 
-          RAMSES_LATEST="$(latest_release SPS-L/stepss-ramses)"
-          HELIOS_LATEST="$(latest_release SPS-L/stepss-helios)"
-
-          echo "ramses: bundled=$RAMSES_BUNDLED latest=$RAMSES_LATEST"
-          echo "helios: bundled=$HELIOS_BUNDLED latest=$HELIOS_LATEST"
-
-          DRIFT=false
-          [ "$RAMSES_BUNDLED" = "$RAMSES_LATEST" ] || DRIFT=true
-          [ "$HELIOS_BUNDLED" = "$HELIOS_LATEST" ] || DRIFT=true
-
-          echo "drift=$DRIFT" >> "$GITHUB_OUTPUT"
-          echo "ramses_latest=$RAMSES_LATEST" >> "$GITHUB_OUTPUT"
-          echo "helios_latest=$HELIOS_LATEST" >> "$GITHUB_OUTPUT"
-
-          if [ "$DRIFT" = "false" ]; then
-            echo "OK: bundled versions match each upstream's latest non-prerelease release"
-          fi
-
-      # The bundled comparison above says nothing about whether the version
+      # The comparison above says nothing about whether the version
       # master ships was ever published. Cancel a sync run between the
       # fast-forward and the PyPI upload and master is perfectly in step with
-      # upstream while PyPI is a release behind, forever, with nothing
+      # STEPSS while PyPI is a release behind, forever, with nothing
       # reporting it. This is the backstop for that.
       - name: Compare master's version against PyPI
         id: pypi
@@ -171,10 +120,9 @@ jobs:
         if: steps.compare.outputs.drift == 'true' || steps.pypi.outputs.drift == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
-          RAMSES_BUNDLED: ${{ steps.bundled.outputs.ramses }}
-          HELIOS_BUNDLED: ${{ steps.bundled.outputs.helios }}
-          RAMSES_LATEST: ${{ steps.compare.outputs.ramses_latest }}
-          HELIOS_LATEST: ${{ steps.compare.outputs.helios_latest }}
+          STEPSS_DRIFT: ${{ steps.compare.outputs.drift }}
+          CURRENT: ${{ steps.compare.outputs.current }}
+          LATEST: ${{ steps.compare.outputs.latest }}
           PYPI_DRIFT: ${{ steps.pypi.outputs.drift }}
           REPO_VERSION: ${{ steps.pypi.outputs.repo_version }}
           PYPI_VERSION: ${{ steps.pypi.outputs.pypi_version }}
@@ -182,9 +130,9 @@ jobs:
         run: |
           set -euo pipefail
           # One title for both kinds of drift, so a repo that is simultaneously
-          # behind upstream and ahead of PyPI collects both reports on one
+          # behind STEPSS and ahead of PyPI collects both reports on one
           # issue rather than opening two.
-          TITLE="Release drift: bundled libraries or PyPI"
+          TITLE="Release drift: STEPSS version or PyPI"
 
           # Every heredoc below, content and terminator alike, sits at this
           # run: block's own YAML indentation and no deeper (as the
@@ -196,50 +144,24 @@ jobs:
           # 4-space indented-code-block markdown, and lets a plain
           # (non-dashed) heredoc terminator match.
           BODY="$(cat <<EOF
-          This is filed by \`bundled-drift-check\`, which runs on a daily
-          schedule. A sync run superseded while queued in the
-          \`stepss-sync\` concurrency group is cancelled with **zero jobs
-          run**, so nothing inside \`sync-upstream-release.yml\` itself can
-          ever report that loss. This check instead compares two things against
-          the outside world, which catches a dropped sync regardless of cause:
-          concurrency supersession, a failed run, an expired token, an upstream
-          that never dispatched, or a run cancelled part-way through.
-
-          1. what \`master\` currently bundles, against each upstream's latest
-             non-prerelease release;
-          2. the version \`master\` ships, against the latest version on PyPI.
+          Filed by the daily \`bundled-drift-check\`: the version on \`master\` differs
+          from the latest STEPSS release or from PyPI.
 
           Run: $RUN_URL
           EOF
           )"
 
-          if [ "$RAMSES_BUNDLED" != "$RAMSES_LATEST" ]; then
+          if [ "$STEPSS_DRIFT" = "true" ]; then
           BODY="$BODY
 
           $(cat <<EOF
-          - **ramses**: bundled \`$RAMSES_BUNDLED\`, upstream latest \`$RAMSES_LATEST\`
+          - **STEPSS**: \`master\` carries \`$CURRENT\`, the latest STEPSS release is \`$LATEST\`
 
             Recover with:
             \`\`\`
-            gh api /repos/SPS-L/stepss-python-ui/dispatches \\
-              -f event_type=ramses-release \\
-              -f "client_payload[tag]=$RAMSES_LATEST"
-            \`\`\`
-          EOF
-          )"
-          fi
-
-          if [ "$HELIOS_BUNDLED" != "$HELIOS_LATEST" ]; then
-          BODY="$BODY
-
-          $(cat <<EOF
-          - **helios**: bundled \`$HELIOS_BUNDLED\`, upstream latest \`$HELIOS_LATEST\`
-
-            Recover with:
-            \`\`\`
-            gh api /repos/SPS-L/stepss-python-ui/dispatches \\
-              -f event_type=helios-release \\
-              -f "client_payload[tag]=$HELIOS_LATEST"
+            gh workflow run sync-upstream-release.yml \\
+              --repo SPS-L/stepss-python-ui \\
+              -f tag=$LATEST -f publish=true
             \`\`\`
           EOF
           )"

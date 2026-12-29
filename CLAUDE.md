@@ -21,8 +21,7 @@ assignment must stay a plain `__version__ = 'x.y.z'` at the start of a line.
 - `src/stepss/__init__.py`'s `__version__`: bumped by the automation
 
 These are written by `.github/workflows/sync-upstream-release.yml`. A manual
-edit is silently overwritten by the next sync, and editing `_bundled.py` by
-hand will make a genuine sync look like a duplicate and be skipped.
+edit is silently overwritten by the next release.
 
 To refresh binaries deliberately, run the same scripts CI runs:
 
@@ -33,40 +32,15 @@ tools/update_helios_libs.sh v1.2.0    # needs gh auth for SPS-L/stepss-helios
 
 ## Version numbers
 
-The version is `<bundled RAMSES version>[.<counter>]`, so its leading
-components always name the RAMSES shared library inside the wheel. Same rule
-and same algorithm as `next_version` in stepss-java-ui's `tools/ci/release.py`:
+The package has the version of the STEPSS GUI, always. stepss-java-ui decides
+the number, `<RAMSES version>[.<counter>]`, and each of its releases is followed
+by a release of this package under the same one with the same engines, also when
+nothing here changed. Never release this package on its own: to publish a change
+made here, run the Release workflow of stepss-java-ui, which releases both.
 
-| Trigger | Version |
-|---|---|
-| ramses publishes v4.9 | `4.9` |
-| helios publishes after that | `4.9.1` |
-| python-only release after that | `4.9.2` |
-| ramses publishes v4.10 | `4.10` |
-
-A RAMSES tag is `vMAJOR.MINOR` without zero padding, and its parts are whole
-numbers: v4.10 follows v4.9 and is newer than v4.1. `tools/bump_version.sh`
-refuses a new RAMSES tag of any other shape (`v4.07`, `v4.7.1`, `v5.00`) and one
-that is not newer than the bundled tag, before it writes a file. That includes a
-rehearsal of an older tag. The tag already bundled is accepted as it is spelled,
-so a forced re-run or a rehearsal of `v4.06` works. `v4.00` to `v4.06` are padded
-and stay valid; PyPI drops the leading zero and lists them as 4.0 to 4.6, so
-`v4.6` would be the same release as `v4.06` and is refused after it.
-
-`tools/bump_version.sh` derives the counter from **the tags that already
-exist**, not from a stored number, so there is nothing to drift out of step: a
-RAMSES bump restarts the sequence by itself, because no tag on the new base
-exists yet, and re-running a failed release recomputes the same value. The
-checkout it runs under therefore needs the tags, hence `fetch-depth: 0`.
-
-The bare version goes to whichever release is *first* on a given RAMSES base,
-whatever triggered it; a helios release is `.1` only if a release on that base
-already happened.
-
-Versions up to and including `0.3.5` predate this scheme: they were a plain
-incrementing patch with no relation to the bundled RAMSES. `0.3.5` already
-bundled v3.57, and no release was cut on that base afterwards, so the scheme
-opens at `3.58`.
+`tools/bump_version.sh` writes the number it is given. It refuses one
+older than the current version, the parts compared as whole numbers (4.10 is
+newer than 4.9), and one whose leading components are not the RAMSES version.
 
 **The `stepss` distribution on PyPI starts at `3.59`**: every earlier version
 was published under the retired name, so nothing below `3.59` is installable as
@@ -76,17 +50,14 @@ was published under the retired name, so nothing below `3.59` is installable as
 
 ## Release automation
 
-Publishing a release in either upstream fires `repository_dispatch` at this
-repo (`ramses-release` / `helios-release`). The sync workflow then refreshes
-only that upstream's binaries, computes the version, builds the wheel
-**once**, and gates *that exact wheel* with the full pytest suite on
-`ubuntu-24.04`, `windows-latest` and `macos-15`. Only if all three pass does it
-fast-forward `master`, cut a release, and publish to PyPI.
-
-A **python-only release** takes the same path, triggered by hand:
-`workflow_dispatch` with source `manual` and `publish` ticked. It refreshes no
-binaries and changes no bundled version; it just takes the next counter on the
-current base and puts the package through the identical build-and-gate.
+Publishing a STEPSS release fires `repository_dispatch` (`stepss-release`, with
+the tag) at this repo. The workflow reads the RAMSES and Helios tags from
+`versions.properties` at that STEPSS tag, refreshes the binaries that moved, sets
+the version, builds the wheel **once**, and gates *that exact wheel* with the full
+pytest suite on `ubuntu-24.04`, `windows-latest` and `macos-15`. Only if all three
+pass does it fast-forward `master`, cut a release, and publish to PyPI. The commit
+titles since the previous version go into the notes of the STEPSS release, so
+write them for users.
 
 Things that are easy to get wrong here:
 
@@ -104,17 +75,13 @@ Things that are easy to get wrong here:
   the `'true'` / `'false'` string comparisons is load-bearing, since an
   unquoted comparison coerces an empty input and would fail *open*; an
   unset `publish` must land on rehearsal.
-- **A duplicate dispatch is skipped**, by comparing the incoming tag against
-  `_bundled.py`. `client_payload[force]=true` bypasses that one guard and
-  nothing else, for the case where a bundle was refreshed outside the
-  automation and never published. It is a deliberate human action; an upstream
-  must never set it, or every re-run of its release workflow spends a PyPI
-  version.
+- **A duplicate dispatch is skipped**, by comparing the tag with `__version__`
+  on `master`.
 - **A superseded sync is silent.** GitHub keeps one pending run per concurrency
   group, and a run cancelled while queued executes *zero* jobs, so nothing
   inside the workflow can report it. `bundled-drift-check.yml` is the backstop:
-  it compares bundled versions against each upstream's latest, and `master`'s
-  version against PyPI, and files an issue on divergence.
+  it compares `master`'s version with the latest STEPSS release and with PyPI, and
+  files an issue on divergence.
 
 ## Testing
 

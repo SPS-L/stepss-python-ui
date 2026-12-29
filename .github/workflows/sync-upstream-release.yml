@@ -1,26 +1,23 @@
 name: sync-upstream-release
 
-# Fired by stepss-ramses or stepss-helios when either publishes a release.
-# Refreshes the binaries stepss bundles, proves the built wheel works on
-# every platform, and only then releases and publishes.
+# Fired by stepss-java-ui when it publishes a STEPSS release. The package is
+# released under the same version with the same RAMSES and Helios, also when
+# nothing in it changed, so the two interfaces always carry one number. A
+# change to this package alone is released by running the Release workflow of
+# stepss-java-ui.
+#
+# The PyPI trusted publisher is bound to the name of this file.
 on:
   repository_dispatch:
-    types: [ramses-release, helios-release]
+    types: [stepss-release]
   # Rehearsal by default: with `publish` left off this runs fetch -> build ->
-  # gate and stops, reaching neither master nor PyPI. Ticking `publish` is the
-  # only way a hand-triggered run releases, and it is how a python-only change
-  # reaches PyPI: pick source `manual`, which touches neither upstream and just
-  # takes the next counter on the current RAMSES base.
+  # gate and stops, reaching neither master nor PyPI. Ticking `publish`
+  # releases a version whose dispatch was lost.
   workflow_dispatch:
     inputs:
-      source:
-        description: 'Upstream to sync, or "manual" for a python-only release'
-        required: true
-        type: choice
-        options: [ramses, helios, manual]
       tag:
-        description: 'Upstream release tag, e.g. v3.55. Leave blank for manual.'
-        required: false
+        description: 'STEPSS release to follow, e.g. v4.7.2'
+        required: true
         type: string
       publish:
         description: 'Publish for real. Leave off to rehearse.'
@@ -31,7 +28,7 @@ on:
 permissions:
   contents: read
 
-# Two upstream releases in quick succession must not race for master.
+# Two STEPSS releases in quick succession must not race for master.
 concurrency:
   group: stepss-sync
   cancel-in-progress: false
@@ -43,11 +40,9 @@ jobs:
     permissions:
       contents: write
     outputs:
-      source: ${{ steps.vars.outputs.source }}
-      upstream_tag: ${{ steps.vars.outputs.upstream_tag }}
       rehearsal: ${{ steps.vars.outputs.rehearsal }}
       duplicate: ${{ steps.dup.outputs.duplicate }}
-      stepss_tag: ${{ steps.bump.outputs.stepss_tag }}
+      stepss_tag: ${{ steps.vars.outputs.tag }}
       branch: ${{ steps.commit.outputs.branch }}
       head_sha: ${{ steps.commit.outputs.head_sha }}
       base_sha: ${{ steps.commit.outputs.base_sha }}
@@ -58,79 +53,45 @@ jobs:
         id: vars
         env:
           EVENT: ${{ github.event_name }}
-          ACTION: ${{ github.event.action }}
           DISPATCH_TAG: ${{ github.event.client_payload.tag }}
-          INPUT_SOURCE: ${{ inputs.source }}
           INPUT_TAG: ${{ inputs.tag }}
           INPUT_PUBLISH: ${{ inputs.publish }}
+          GH_TOKEN: ${{ github.token }}
         run: |
+          set -euo pipefail
           if [ "$EVENT" = "repository_dispatch" ]; then
-            # The event type identifies the sender, so no 'source' field in
-            # the payload is ever trusted. `manual` is unreachable here: an
-            # upstream can only ever announce itself.
-            case "$ACTION" in
-              ramses-release) SOURCE=ramses ;;
-              helios-release) SOURCE=helios ;;
-              *) echo "FAIL: unexpected dispatch type '$ACTION'"; exit 1 ;;
-            esac
             TAG="$DISPATCH_TAG"
             REHEARSAL=false
           else
-            SOURCE="$INPUT_SOURCE"
             TAG="$INPUT_TAG"
-            # Quoted `!= 'true'` on purpose, matching the rest of this file: an
-            # unset or empty input must fail closed to a rehearsal, and an
-            # unquoted comparison would coerce the empty string and fail open.
+            # An unset or empty input must fail closed to a rehearsal.
             if [ "$INPUT_PUBLISH" = "true" ]; then REHEARSAL=false; else REHEARSAL=true; fi
           fi
 
-          if [ "$SOURCE" = "manual" ]; then
-            # A python-only release bundles whatever master already bundles, so
-            # there is no upstream tag to carry, validate or record.
-            if [ -n "$TAG" ]; then
-              echo "FAIL: source 'manual' takes no tag; got '$TAG'."
-              echo "A manual release republishes the upstreams master already bundles."
-              exit 1
-            fi
-            echo "source=$SOURCE"        >> "$GITHUB_OUTPUT"
-            echo "upstream_tag="         >> "$GITHUB_OUTPUT"
-            echo "rehearsal=$REHEARSAL"  >> "$GITHUB_OUTPUT"
-            echo "Manual python-only release (rehearsal=$REHEARSAL)"
-            exit 0
-          fi
+          # `grep -z` takes the whole value as one record, so a value with an
+          # embedded newline cannot add a line to $GITHUB_OUTPUT.
+          version() { printf '%s' "$1" | grep -qzE '^v[0-9]+(\.[0-9]+)+$'; }
+          version "$TAG" || { echo "FAIL: the tag is not a version such as v4.7.2"; exit 1; }
 
-          if [ -z "$TAG" ]; then
-            echo "FAIL: source '$SOURCE' requires a tag."
-            exit 1
-          fi
+          # Only a published release counts; the pins of its tag name the
+          # engines that belong to it.
+          gh release view "$TAG" --repo SPS-L/stepss-java-ui --json isDraft,isPrerelease \
+            --jq 'if .isDraft or .isPrerelease then error("not a published release") else "published" end'
+          PINS="$(gh api "repos/SPS-L/stepss-java-ui/contents/versions.properties?ref=$TAG" \
+            -H 'Accept: application/vnd.github.raw')"
+          pin() { printf '%s\n' "$PINS" | tr -d '\r' | sed -n "s/^$1\.tag[[:space:]]*=[[:space:]]*//p" | head -n1; }
+          RAMSES="$(pin ramses)"
+          HELIOS="$(pin helios)"
+          version "$RAMSES" && version "$HELIOS" \
+            || { echo "FAIL: no RAMSES or Helios tag in versions.properties of $TAG"; exit 1; }
 
-          # Validate the tag as a single whole string before anything is
-          # written to $GITHUB_OUTPUT. `grep -z` treats the entire input
-          # (embedded newlines included) as one record, so ^...$ must match
-          # start-to-end of the whole value. A line-oriented check here would
-          # let a value like $'v3.55\ntag=EVIL' through.
-          #
-          # No hyphen in the character class, which is what rejects a
-          # prerelease: v3.41-rc1 exists upstream, and without this the only
-          # thing stopping it reaching PyPI would be the sender's
-          # `prerelease == false` guard -- one unticked box away from
-          # publishing rc binaries. This mirrors the hyphen rule Helios already
-          # applies on its side. No non-prerelease release tag in either
-          # upstream contains a hyphen.
-          #
-          # The pattern is wide because it serves both upstreams. The narrower
-          # rule for a new RAMSES tag, vMAJOR.MINOR without zero padding and
-          # newer than the bundled one, is checked by tools/bump_version.sh
-          # before anything is committed or published.
-          if ! printf '%s' "$TAG" | grep -qzE '^v[0-9][0-9A-Za-z.+]*$'; then
-            echo "FAIL: refusing tag: it must match ^v[0-9][0-9A-Za-z.+]*\$ as a single line, with no embedded newlines."
-            echo "A hyphen is rejected on purpose: a prerelease tag such as v3.41-rc1 must never be published."
-            exit 1
-          fi
-          echo "source=$SOURCE"        >> "$GITHUB_OUTPUT"
-          echo "upstream_tag=$TAG"     >> "$GITHUB_OUTPUT"
-          echo "rehearsal=$REHEARSAL"  >> "$GITHUB_OUTPUT"
-          echo "Syncing $SOURCE $TAG (rehearsal=$REHEARSAL)"
+          {
+            echo "tag=$TAG"
+            echo "ramses=$RAMSES"
+            echo "helios=$HELIOS"
+            echo "rehearsal=$REHEARSAL"
+          } >> "$GITHUB_OUTPUT"
+          echo "STEPSS $TAG: RAMSES $RAMSES, Helios $HELIOS (rehearsal=$REHEARSAL)"
 
       - uses: actions/checkout@v7
         with:
@@ -145,150 +106,51 @@ jobs:
         with:
           python-version: '3.12'
 
-      # A duplicate dispatch is not hypothetical. 'Re-run all jobs' on the
-      # sender's release workflow replays `event_name == 'release'` and fires
-      # the dispatch again, and the recovery command that
-      # bundled-drift-check.yml prints into an issue can be pasted twice. The
-      # computed stepss tag cannot detect that: it is a fresh patch bump off
-      # master, so it never pre-exists and the check below it is vacuous
-      # against this case. What does detect it is _bundled.py -- if master
-      # already records this exact tag for this source, the binaries are
-      # already bundled, and going on would spend a second, unreclaimable PyPI
-      # version on byte-identical content.
-      #
-      # The escape hatch: `client_payload[force]`. What _bundled.py cannot tell
-      # us is *how* the tag got there. A bundle refreshed by hand outside this
-      # automation -- or one this automation wrote but never got as far as
-      # publishing -- is byte-for-byte indistinguishable from a genuine
-      # duplicate, yet in those cases the guard blocks the one run that is
-      # actually needed: PyPI still ships the older binaries. Setting force to
-      # exactly the string 'true' bypasses this guard and nothing else; every
-      # other guard (tag validation, rehearsal isolation, the three-platform
-      # gate, the fast-forward check) stays exactly as it was.
-      #
-      # This is a deliberate manual action, taken by a human who has checked
-      # https://pypi.org/project/stepss/#history and knows a new version is
-      # warranted. An upstream repository must NEVER set it automatically: a
-      # sender that always forced would turn every re-run of its own release
-      # workflow into another spent PyPI version.
-      #
-      # The payload is untrusted, so force is read only through env: and
-      # compared against the literal 'true'. Absent, empty, 'false', 'TRUE',
-      # '1' or anything else leaves the guard fully in force -- it fails
-      # closed.
+      # Re-running the sender's job sends the dispatch again. A version that
+      # master already carries is skipped rather than failed, except in a rehearsal.
       - name: Detect a duplicate dispatch
         id: dup
         env:
-          SOURCE: ${{ steps.vars.outputs.source }}
-          TAG: ${{ steps.vars.outputs.upstream_tag }}
+          TAG: ${{ steps.vars.outputs.tag }}
           REHEARSAL: ${{ steps.vars.outputs.rehearsal }}
-          FORCE: ${{ github.event.client_payload.force }}
         run: |
-          BUNDLED="src/stepss/_bundled.py"
-          if [ "$SOURCE" = "manual" ]; then
-            # Nothing to compare: a manual release changes no bundled version,
-            # so it can never be the repeat of an upstream announcement. Its
-            # protection against a double-publish is the version number itself,
-            # which takes the next free counter and is then checked against the
-            # existing tags and releases below.
-            echo "Manual release: the duplicate guard does not apply"
-            echo "duplicate=false" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-          if [ ! -f "$BUNDLED" ]; then
-            echo "WARN: $BUNDLED not found, so nothing can be a duplicate of it"
-            echo "duplicate=false" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-          if [ "$SOURCE" = "ramses" ]; then
-            NAME="RAMSES_VERSION"
+          CURRENT="$(sed -n "s/^__version__[[:space:]]*=[[:space:]]*[\"']\([^\"']*\)[\"'].*/\1/p" src/stepss/__init__.py | head -n1)"
+          if [ "v$CURRENT" = "$TAG" ] && [ "$REHEARSAL" = "false" ]; then
+            echo "master already carries $TAG; nothing to do."
+            echo "duplicate=true" >> "$GITHUB_OUTPUT"
           else
-            NAME="HELIOS_VERSION"
+            echo "master carries $CURRENT; releasing $TAG."
+            echo "duplicate=false" >> "$GITHUB_OUTPUT"
           fi
-          # Same sed style tools/bump_version.sh's read_assign() uses.
-          CURRENT="$(sed -n "s/^$NAME[[:space:]]*=[[:space:]]*[\"']\([^\"']*\)[\"'].*/\1/p" "$BUNDLED" | head -n1)"
-          echo "master bundles $NAME=${CURRENT:-(unset)}; the incoming $SOURCE tag is $TAG"
 
-          DUPLICATE=false
-          if [ "$CURRENT" = "$TAG" ]; then
-            if [ "$REHEARSAL" = "true" ]; then
-              # Rehearsing against an already-bundled tag is precisely how this
-              # pipeline is tested, and a rehearsal can reach neither master nor
-              # PyPI. Never let this guard block that path.
-              echo "Rehearsal: $TAG is already bundled; continuing anyway."
-            elif [ "$FORCE" = "true" ]; then
-              # Loud on purpose: this line is the audit trail for a deliberate
-              # re-publish over an already-bundled tag.
-              echo "=================================================================="
-              echo "FORCED: proceeding over an already-bundled tag."
-              echo "master already bundles $SOURCE $TAG, so this run would normally be"
-              echo "classified a duplicate and skipped entirely. client_payload[force]"
-              echo "was set to exactly 'true', so the duplicate guard -- and only the"
-              echo "duplicate guard -- is bypassed."
-              echo "This run will therefore refresh, bump, build, gate on all three"
-              echo "platforms, fast-forward master, cut a release AND SPEND A NEW PyPI"
-              echo "VERSION. A PyPI version can never be reclaimed. Someone asked for"
-              echo "this deliberately."
-              echo "=================================================================="
-            else
-              DUPLICATE=true
-              echo "DUPLICATE: $SOURCE $TAG is already bundled on master."
-              echo "This dispatch repeats one that already completed. The refresh, the"
-              echo "build, the gate and the release are all skipped: republishing"
-              echo "byte-identical binaries would spend a second PyPI version, and a"
-              echo "PyPI version can never be reclaimed. This is an expected, benign"
-              echo "event -- no issue is filed and nothing is released."
-              echo "If this bundle was refreshed outside the automation and has never"
-              echo "been published, re-dispatch by hand with -f 'client_payload[force]=true'."
-            fi
-          fi
-          echo "duplicate=$DUPLICATE" >> "$GITHUB_OUTPUT"
-
-      - name: Refresh the bundled libraries
+      - name: Refresh the bundled libraries that moved
         if: steps.dup.outputs.duplicate != 'true'
         env:
-          SOURCE: ${{ steps.vars.outputs.source }}
-          TAG: ${{ steps.vars.outputs.upstream_tag }}
+          RAMSES: ${{ steps.vars.outputs.ramses }}
+          HELIOS: ${{ steps.vars.outputs.helios }}
           GH_TOKEN: ${{ secrets.STEPSS_TOKEN }}
         run: |
-          if [ "$SOURCE" = "ramses" ]; then
-            bash tools/update_ramses_libs.sh "$TAG"
-          elif [ "$SOURCE" = "helios" ]; then
-            bash tools/update_helios_libs.sh "$TAG"
-          else
-            # manual: a python-only release ships the binaries master already
-            # has. Refreshing anything here would silently widen the change.
-            echo "Manual release: bundled libraries left untouched"
-          fi
+          set -euo pipefail
+          B=src/stepss/_bundled.py
+          grep -qxF "RAMSES_VERSION = \"$RAMSES\"" "$B" || bash tools/update_ramses_libs.sh "$RAMSES"
+          grep -qxF "HELIOS_VERSION = \"$HELIOS\"" "$B" || bash tools/update_helios_libs.sh "$HELIOS"
           git status --short src/stepss/libs
 
-      - name: Bump the version and record the bundled upstreams
-        id: bump
+      - name: Set the version and record the engines
         if: steps.dup.outputs.duplicate != 'true'
         env:
-          SOURCE: ${{ steps.vars.outputs.source }}
-          TAG: ${{ steps.vars.outputs.upstream_tag }}
+          TAG: ${{ steps.vars.outputs.tag }}
+          RAMSES: ${{ steps.vars.outputs.ramses }}
+          HELIOS: ${{ steps.vars.outputs.helios }}
         run: |
-          # The version is <bundled RAMSES version>[.<counter>], derived from
-          # the tags that already exist, so the checkout above must have them:
-          # it uses fetch-depth: 0.
-          if [ "$SOURCE" = "manual" ]; then
-            NEW="$(bash tools/bump_version.sh manual)"
-          else
-            NEW="$(bash tools/bump_version.sh "$SOURCE" "$TAG")"
-          fi
-          echo "stepss_tag=v$NEW" >> "$GITHUB_OUTPUT"
-          echo "New stepss version: $NEW"
+          bash tools/bump_version.sh "$TAG" "$RAMSES" "$HELIOS"
           cat src/stepss/_bundled.py
 
-      # A backstop against a hand-forced state (a tag or release created out of
-      # band), not against a duplicate dispatch: the tag it checks is a fresh
-      # patch bump off master and so cannot pre-exist on the normal path. The
-      # duplicate guard is the step above.
+      # A tag or a release created by hand, which master does not show.
       - name: Refuse to re-release an existing tag
         if: steps.dup.outputs.duplicate != 'true' && steps.vars.outputs.rehearsal == 'false'
         env:
-          TAG: ${{ steps.bump.outputs.stepss_tag }}
+          TAG: ${{ steps.vars.outputs.tag }}
           GH_TOKEN: ${{ github.token }}
         run: |
           if git rev-parse -q --verify "refs/tags/$TAG" >/dev/null; then
@@ -305,25 +167,19 @@ jobs:
         id: commit
         if: steps.dup.outputs.duplicate != 'true'
         env:
-          SOURCE: ${{ steps.vars.outputs.source }}
-          TAG: ${{ steps.vars.outputs.upstream_tag }}
-          PYTAG: ${{ steps.bump.outputs.stepss_tag }}
+          TAG: ${{ steps.vars.outputs.tag }}
           REHEARSAL: ${{ steps.vars.outputs.rehearsal }}
         run: |
-          if [ "$SOURCE" = "manual" ]; then
-            BRANCH="sync/manual-$PYTAG"
-            MSG="Release $PYTAG"
-          else
-            BRANCH="sync/$SOURCE-$TAG"
-            MSG="Bundle $SOURCE $TAG and release $PYTAG"
-          fi
+          BRANCH="sync/$TAG"
+          MSG="Release $TAG"
           BASE_SHA="$(git rev-parse HEAD)"
           git config user.name  "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git checkout -b "$BRANCH"
           git add -A src/stepss/libs src/stepss/_bundled.py src/stepss/__init__.py
           git status --short
-          git commit -m "$MSG"
+          # A rehearsal of the version that master carries changes nothing.
+          git commit --allow-empty -m "$MSG"
           if [ "$REHEARSAL" = "true" ]; then
             # A rehearsal leaves no branch behind. The build and gate jobs
             # check this commit out from the artifact-free local history via
@@ -546,32 +402,14 @@ jobs:
         env:
           TAG: ${{ needs.fetch.outputs.stepss_tag }}
           HEAD_SHA: ${{ needs.fetch.outputs.head_sha }}
-          SOURCE: ${{ needs.fetch.outputs.source }}
-          UPSTREAM_TAG: ${{ needs.fetch.outputs.upstream_tag }}
           GH_TOKEN: ${{ github.token }}
         run: |
           RAMSES_VER="$(sed -n 's/^RAMSES_VERSION = "\(.*\)"/\1/p' src/stepss/_bundled.py)"
           HELIOS_VER="$(sed -n 's/^HELIOS_VERSION = "\(.*\)"/\1/p' src/stepss/_bundled.py)"
-          if [ "$SOURCE" = "manual" ]; then
-            LEDE="Manual release of the python package. Neither bundled library changed;
-          the versions below are the ones this release inherits from the previous one."
-          else
-            LEDE="Automated release: **$SOURCE $UPSTREAM_TAG** was published upstream and the
-          bundled libraries were refreshed to match."
-          fi
           cat > notes.md <<EOF
-          $LEDE
+          The Python package of STEPSS $TAG, with RAMSES $RAMSES_VER and Helios $HELIOS_VER.
 
-          | Component | Version |
-          | --- | --- |
-          | RAMSES | $RAMSES_VER |
-          | Helios C API | $HELIOS_VER |
-
-          The wheel attached here is the exact artifact the regression gate ran
-          against on Linux, Windows and macOS: the full test suite, including the
-          Nordic voltage-collapse trajectory check, passed on all three before this
-          release was cut. It is this file, not a rebuild, that the automation
-          then uploads to PyPI.
+          What changed: https://stepss.sps-lab.org/resources/changelog/
           EOF
           # --target creates the tag as part of publishing, collapsing what
           # would otherwise be two points of no return into one.
@@ -628,9 +466,8 @@ jobs:
     steps:
       - name: File or update an issue
         env:
-          VALIDATED_TAG: ${{ needs.fetch.outputs.upstream_tag }}
-          RAW_TAG: ${{ github.event.client_payload.tag }}
-          SOURCE: ${{ needs.fetch.outputs.source }}
+          VALIDATED_TAG: ${{ needs.fetch.outputs.stepss_tag }}
+          RAW_TAG: ${{ github.event.client_payload.tag || inputs.tag }}
           MASTER_MOVED: ${{ needs.release.outputs.master_moved }}
           RELEASE_PUBLISHED: ${{ needs.release.outputs.release_published }}
           PYPI_PUBLISHED: ${{ needs.release.outputs.pypi_published }}
@@ -639,22 +476,16 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           TAG="$VALIDATED_TAG"
-          if [ "$SOURCE" = "manual" ]; then
-            # A manual release has no upstream tag by construction, so the
-            # fallback below would report "(unknown)" and read like a failure
-            # to parse one.
-            TAG="(none)"
-          elif [ -z "$TAG" ]; then
+          if [ -z "$TAG" ]; then
             # Validation itself is what failed, so the raw payload is still
             # untrusted free text: strip everything outside the tag charset
             # and clamp the length before it reaches a public issue.
             TAG="$(printf '%s' "$RAW_TAG" | tr -cd 'A-Za-z0-9.+-' | cut -c1-80)"
             [ -n "$TAG" ] || TAG="(unknown)"
           fi
-          SRC="${SOURCE:-unknown}"
 
           if [ "$PYPI_PUBLISHED" = "true" ]; then
-            STATE="\`master\` moved, the release was cut AND **PyPI was published**. That version number cannot be reused; any fix needs a further patch release."
+            STATE="\`master\` moved, the release was cut AND **PyPI was published**. That version number cannot be reused; any fix needs a further STEPSS release."
           elif [ "$RELEASE_PUBLISHED" = "true" ]; then
             # Deliberately not "PyPI was not published": these markers record
             # what reported success, and an upload that was cancelled or timed
@@ -663,11 +494,11 @@ jobs:
             # already spent.
             STATE="\`master\` moved and the release was cut, but **the PyPI upload did not report success**. It may still have completed: check https://pypi.org/project/stepss/#history before retrying anything. Only if the version is genuinely absent, upload the tested wheel attached to the release with the \`Publish Python Package\` workflow, giving it that release tag -- never by rebuilding."
           elif [ "$MASTER_MOVED" = "true" ]; then
-            # Re-running is not a recovery here: master already bundles this
-            # upstream tag, so the duplicate guard in `fetch` would skip the
+            # Re-running is not a recovery here: master already carries this
+            # version, so the duplicate guard in `fetch` would skip the
             # whole run. Say so, rather than leaving the generic re-run advice
             # below to send the reader somewhere that does nothing.
-            STATE="\`master\` WAS fast-forwarded, but no release was cut and nothing reported reaching PyPI. **Re-running this workflow will now be detected as a duplicate and do nothing**, because \`master\` already bundles $SRC \`$TAG\`. Recover by hand: cut the release from the current \`master\`, attaching the \`dist\` artifact from this run, then upload that same wheel with the \`Publish Python Package\` workflow."
+            STATE="\`master\` WAS fast-forwarded, but no release was cut and nothing reported reaching PyPI. **Re-running this workflow will now be detected as a duplicate and do nothing**, because \`master\` already carries \`$TAG\`. Recover by hand: cut the release from the current \`master\`, attaching the \`dist\` artifact from this run, then upload that same wheel with the \`Publish Python Package\` workflow."
           else
             STATE="\`master\` was NOT moved, no release was cut and nothing reported reaching PyPI."
           fi
@@ -689,15 +520,15 @@ jobs:
           and https://pypi.org/project/stepss/#history before retrying."
           fi
 
-          TITLE="$SRC $TAG: stepss sync failed"
+          TITLE="$TAG: stepss release failed"
           BODY="$(cat <<-EOF
-          	The sync-upstream-release workflow did not complete for $SRC \`$TAG\`.
+          	The sync-upstream-release workflow did not complete for \`$TAG\`.
 
           	Run: $RUN_URL
 
           	$STATE$CAVEAT
 
-          	The sync branch \`sync/$SRC-$TAG\` is left in place for inspection. If
+          	The sync branch \`sync/$TAG\` is left in place for inspection. If
           	\`master\` was NOT moved, delete that branch once the cause is fixed and
           	re-run the workflow (Re-run all jobs, not just the failed ones) from the
           	Actions UI. Once \`master\` has moved, a re-run is detected as a duplicate
