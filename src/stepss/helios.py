@@ -33,6 +33,7 @@ from dataclasses import dataclass, field
 
 import numpy
 
+from . import _update
 from .globals import HeliosError, __platlibdir__
 
 _c_int_p = ctypes.POINTER(ctypes.c_int)
@@ -372,6 +373,7 @@ class HeliosSession:
         self._handle = self._lib.helios_create()
         if not self._handle:
             raise HeliosError("helios_create failed (out of memory?)")
+        _update.notify()
 
     # -- lifecycle ---------------------------------------------------------
 

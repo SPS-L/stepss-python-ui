@@ -18,6 +18,7 @@ import datetime
 import numpy as np
 from scipy.sparse import coo_matrix
 
+from . import _update
 from .cases import cfg, _dstStopTime
 from .globals import RAMSESError, CustomWarning, __libdir__, __platlibdir__, wrapToList
 
@@ -105,6 +106,7 @@ class sim(object):
         self._engine['refs'] += 1
         self._ramsesNum = sim.ramsesCount  # This is the current instance of Ramses
         self._setcalls()
+        _update.notify()
 
     def __del__(self):
         """Unload the RAMSES shared library and decrement the instance counter.

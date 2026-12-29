@@ -13,6 +13,9 @@ from pathlib import Path
 
 import pytest
 
+# No test reaches the internet; test_update.py turns the check on for itself.
+os.environ["STEPSS_NO_UPDATE_CHECK"] = "1"
+
 DATA_DIR = Path(__file__).resolve().parent / "data"
 LIB_DIR = os.environ.get("STEPSS_HELIOS_LIB_DIR") or None
 
